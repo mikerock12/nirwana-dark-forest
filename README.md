@@ -1,6 +1,6 @@
 # Nirwana: Dark Forest
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.0-b45f3c)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.1-b45f3c)
 ![CI](https://github.com/mikerock12/nirwana-dark-forest/actions/workflows/ci.yml/badge.svg)
 ![Windows](https://img.shields.io/badge/Windows-x64-3f6f58)
 ![Android](https://img.shields.io/badge/Android-ARM64-3f6f58)
@@ -101,7 +101,7 @@ A assinatura exige `NDF_KEYSTORE`, `NDF_KEYSTORE_PASSWORD`, `NDF_KEY_ALIAS` e `N
 ## Testes e arquitetura
 
 - `tests/domain_qa.gd`: 59 verificações de regras, score, inventário, relógio e persistência.
-- `tests/integration_qa.gd`: 19 verificações na cena real, combate, veículos, HUD e multitouch.
+- `tests/integration_qa.gd`: 27 verificações na cena real, combate, veículos, tutorial, inventário, pausa, HUD e multitouch.
 - `tests/network_protocol_qa.gd`: fragmentação, perda, duplicidade, reordenação e entradas inválidas.
 - `tests/network_qa.gd`: dois processos completos, host/cliente, reconexão, resultado e ACK.
 
