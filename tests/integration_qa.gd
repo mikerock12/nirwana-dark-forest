@@ -31,7 +31,23 @@ func _run() -> void:
 	check(app.spawns.enemies.size() >= 1 and app.spawns.animals.size() == 12, "ecosystem populated")
 	check(app.ui.root.size == root.get_visible_rect().size, "responsive root")
 	check(app.ui.hud.size == root.get_visible_rect().size, "responsive hud")
+	paused = true
+	app.ui.show_tutorial()
+	for button in app.ui.root.find_children("*", "Button", true, false):
+		if button.text == "ENTENDI": button.pressed.emit()
+	check(not paused and is_instance_valid(app.ui.hud), "tutorial close resumes match")
 	_touch()
+	app.ui.toggle_inventory()
+	await process_frame
+	var inventory_rect: Rect2 = app.ui._inventory_panel.get_global_rect()
+	check(inventory_rect.position >= Vector2.ZERO and inventory_rect.end <= app.ui.root.size, "inventory inside viewport")
+	app.ui.close_inventory()
+	app._request_pause()
+	await process_frame
+	var pause_rect: Rect2 = app.ui._pause_panel.get_global_rect()
+	check(paused and pause_rect.position >= Vector2.ZERO and pause_rect.end <= app.ui.root.size, "pause inside viewport")
+	app.ui.resume_requested.emit()
+	check(not paused, "resume closes pause state")
 	var player: SurvivorController = app.controllers["host"]
 	app.session.tick(0.6)
 	var enemy := app.spawns.spawn_enemy_at("zombie", player.global_position + Vector3(0, 0, -3))
@@ -80,6 +96,15 @@ func _run() -> void:
 		if i < 2: app.session.tick(5.0)
 	check(app.session.ended and app.history.records.size() == 1, "third death and history")
 	check(app.ui.root != null, "result screen")
+	app.ui.show_menu()
+	var previous_root := app.ui.root
+	var solo_button: Button
+	for button in previous_root.find_children("*", "Button", true, false):
+		if button.text == "JOGAR SOLO": solo_button = button
+	check(solo_button != null, "main menu solo button")
+	if solo_button:
+		solo_button.pressed.emit()
+		check(app.ui.root != previous_root and previous_root.is_queued_for_deletion(), "deferred menu replacement")
 	var history_path := app.history.path
 	app.audio.stop_all()
 	app.queue_free()
