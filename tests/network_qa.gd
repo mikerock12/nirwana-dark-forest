@@ -9,6 +9,7 @@ var work := ""
 var marker := ""
 var initial_remote := Vector3.ZERO
 var reconnect_started := false
+var match_started_msec := 0
 var result_sent := false
 var discovered := false
 var reconnect_ok := false
@@ -17,20 +18,21 @@ var finishing := false
 
 func _init() -> void:
 	for arg in OS.get_cmdline_user_args():
-		if arg == "--net-host" or arg == "--net-client" or arg == "--net-reject": mode = arg
+		if arg in ["--net-host", "--net-host-smoke", "--net-client", "--net-reject"]: mode = arg
 	work = ProjectSettings.globalize_path("res://.work/netqa")
 	DirAccess.make_dir_recursive_absolute(work)
 	_run.call_deferred()
 
 
 func _run() -> void:
-	app = GameApp.new()
-	root.add_child(app)
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	app = main.get_child(0) as GameApp
 	app.settings.values["tutorial_seen"] = true
 	app.history.path = "user://ndf_net_%s.json" % mode.replace("--net-", "")
 	app.history.records = []
 	app.history.clear()
-	if mode == "--net-host":
+	if mode in ["--net-host", "--net-host-smoke"]:
 		var error := app.network.host_game("QA Forest", "HostQA", "male", {"mode": "coop", "ranked": false}, 24660)
 		check(error == OK, "host listen")
 	elif mode == "--net-client":
@@ -56,14 +58,39 @@ func _process(delta: float) -> bool:
 func _tick(delta: float) -> void:
 	if mode == "" or finishing: return
 	elapsed += delta
-	if elapsed > 70:
+	var timeout_seconds := 180.0 if mode == "--net-host-smoke" else 70.0
+	if elapsed > timeout_seconds:
 		check(false, "timeout phase=%d" % phase)
 		_finish()
+		return
+	if mode == "--net-host-smoke":
+		_host_smoke()
 		return
 	if mode == "--net-host": _host_tick()
 	elif mode == "--net-client": _client_tick()
 	elif mode == "--net-reject" and elapsed > 4:
 		check(app.network.last_error.contains("começou") or app.network.last_error.contains("cheia"), "third participant rejected")
+		_finish()
+
+
+func _host_smoke() -> void:
+	if phase == 0 and app.network.participants.size() == 2:
+		app.network.set_ready_states(true)
+		phase = 1
+	elif phase == 1 and app.network.can_start():
+		check(app.network.start_match(8899, {"mode": "coop", "ranked": false}), "cross platform start")
+		phase = 2
+	elif phase == 2 and app.session and app.session.started:
+		for id in app.controllers:
+			if id != "host": initial_remote = app.controllers[id].global_position
+		check(app.controllers.size() == 2, "cross platform actors")
+		match_started_msec = Time.get_ticks_msec()
+		phase = 3
+	elif phase == 3 and Time.get_ticks_msec() - match_started_msec > 60000:
+		var remote_id := ""
+		for id in app.controllers:
+			if id != "host": remote_id = id
+		check(remote_id != "" and app.controllers[remote_id].global_position.distance_to(initial_remote) > 0.2, "android input moved windows actor")
 		_finish()
 
 

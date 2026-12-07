@@ -25,7 +25,11 @@ var _edit_action := ""
 func _ready() -> void:
 	set_anchors_preset(PRESET_TOP_LEFT)
 	size = get_viewport().get_visible_rect().size
-	get_viewport().size_changed.connect(func(): size = get_viewport().get_visible_rect().size; queue_redraw())
+	get_viewport().size_changed.connect(func():
+		if is_inside_tree():
+			size = get_viewport().get_visible_rect().size
+			queue_redraw()
+	)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
@@ -72,17 +76,18 @@ func _input(event: InputEvent) -> void:
 				_finger_actions.erase(event.index)
 		queue_redraw()
 	elif event is InputEventScreenDrag:
+		var point: Vector2 = event.position
 		if event.index == _move_finger:
-			var offset: Vector2 = (event.position - _move_origin).limit_length(65.0 * control_scale)
+			var offset: Vector2 = (point - _move_origin).limit_length(65.0 * control_scale)
 			move = offset / (65.0 * control_scale)
 			_move_knob = _move_origin + offset
 			if move.length() > 0.93: buttons["sprint"] = true
 		elif event.index == _look_finger:
-			var offset: Vector2 = (event.position - _look_origin).limit_length(65.0 * control_scale)
+			var offset: Vector2 = (point - _look_origin).limit_length(65.0 * control_scale)
 			_look_axis = offset / (65.0 * control_scale)
 			_look_knob = _look_origin + offset
 		elif event.index == _edit_finger and _edit_action != "":
-			custom_layout[_edit_action] = [event.position.x / maxf(size.x, 1), event.position.y / maxf(size.y, 1)]
+			custom_layout[_edit_action] = [point.x / maxf(size.x, 1), point.y / maxf(size.y, 1)]
 			layout_saved.emit(custom_layout)
 		queue_redraw()
 
