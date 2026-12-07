@@ -9,7 +9,8 @@ $protected = Join-Path $private "credentials.dpapi"
 if ((Test-Path $keystore) -or (Test-Path $protected)) { throw "Signing identity already exists; refusing to overwrite it" }
 Add-Type -AssemblyName System.Security
 function New-Secret { [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) }
-$credentials = @{store = New-Secret; key = New-Secret; alias = "nirwana"}
+$storeSecret = New-Secret
+$credentials = @{store = $storeSecret; key = $storeSecret; alias = "nirwana"}
 $keytool = (Get-Command keytool -ErrorAction Stop).Source
 & $keytool -genkeypair -v -keystore $keystore -alias $credentials.alias -keyalg RSA -keysize 4096 -validity 10000 -storepass $credentials.store -keypass $credentials.key -dname "CN=Nirwana Dark Forest, OU=Smells Like Tech, O=Smells Like Tech, C=BR" | Out-Null
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $keystore)) { throw "Keystore generation failed" }
