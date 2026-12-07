@@ -1,0 +1,7 @@
+{
+  "knife": {"name": "Faca", "kind": "melee", "damage": 24, "range": 1.7, "cooldown": 0.45, "magazine": 0, "reload": 0, "ammo": "", "noise": 5},
+  "machete": {"name": "Facão pesado", "kind": "melee", "damage": 42, "range": 2.0, "cooldown": 0.8, "magazine": 0, "reload": 0, "ammo": "", "noise": 9},
+  "pistol": {"name": "Pistola", "kind": "firearm", "damage": 30, "range": 45, "cooldown": 0.3, "magazine": 12, "reload": 1.6, "ammo": "ammo_9mm", "noise": 34},
+  "shotgun": {"name": "Espingarda", "kind": "firearm", "damage": 16, "pellets": 7, "range": 22, "cooldown": 0.95, "magazine": 5, "reload": 2.5, "ammo": "ammo_shell", "noise": 52},
+  "rifle": {"name": "Carabina", "kind": "firearm", "damage": 72, "range": 80, "cooldown": 0.85, "magazine": 5, "reload": 2.4, "ammo": "ammo_rifle", "noise": 48}
+}
