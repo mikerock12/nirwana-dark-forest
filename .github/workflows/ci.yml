@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          lfs: true
+      - name: Install Godot and export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip" -OutFile "$env:TEMP\godot.zip"
+          Expand-Archive "$env:TEMP\godot.zip" -DestinationPath "$env:TEMP\godot" -Force
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" -OutFile "$env:TEMP\templates.tpz"
+          $templates = "$env:APPDATA\Godot\export_templates\4.7.2.stable"
+          New-Item -ItemType Directory -Force -Path $templates | Out-Null
+          Expand-Archive "$env:TEMP\templates.tpz" -DestinationPath "$env:TEMP\ndf-templates" -Force
+          Copy-Item "$env:TEMP\ndf-templates\templates\*" $templates -Recurse -Force
+          "$env:TEMP\godot\Godot_v4.7.2-stable_win64.exe" --version
+          echo "$env:TEMP\godot" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Verify tests, assets and secret scan
+        shell: pwsh
+        run: ./tools/run-tests.ps1
+      - name: Build Windows portable and installer
+        shell: pwsh
+        run: |
+          ./tools/build-windows.ps1
+          ./tools/checksums.ps1
+      - name: Build unsigned Android test artifact
+        shell: pwsh
+        run: ./tools/build-android.ps1 -SkipSigning
+      - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882
+        with:
+          name: nirwana-dark-forest-ci
+          path: |
+            dist/**
+            reports/**
+          retention-days: 14
+          if-no-files-found: error
