@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          lfs: true
+      - name: Install Godot, templates and Inno Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip" -OutFile "$env:TEMP\godot.zip"
+          Expand-Archive "$env:TEMP\godot.zip" -DestinationPath "$env:TEMP\godot" -Force
+          Invoke-WebRequest "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" -OutFile "$env:TEMP\templates.tpz"
+          $templates = "$env:APPDATA\Godot\export_templates\4.7.2.stable"
+          New-Item -ItemType Directory -Force -Path $templates | Out-Null
+          Expand-Archive "$env:TEMP\templates.tpz" -DestinationPath "$env:TEMP\ndf-templates" -Force
+          Copy-Item "$env:TEMP\ndf-templates\templates\*" $templates -Recurse -Force
+          echo "$env:TEMP\godot" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
+          choco install innosetup --yes --no-progress
+      - name: Validate source and run tests
+        shell: pwsh
+        run: ./tools/run-tests.ps1
+      - name: Build Windows and signed Android
+        shell: pwsh
+        env:
+          NDF_KEYSTORE_PASSWORD: ${{ secrets.NDF_KEYSTORE_PASSWORD }}
+          NDF_KEY_ALIAS: ${{ secrets.NDF_KEY_ALIAS }}
+          NDF_KEY_PASSWORD: ${{ secrets.NDF_KEY_PASSWORD }}
+        run: |
+          if (-not $env:NDF_KEYSTORE_PASSWORD -or -not $env:NDF_KEY_ALIAS -or -not $env:NDF_KEY_PASSWORD) { throw "Release signing secrets are not configured" }
+          $bytes = [Convert]::FromBase64String("${{ secrets.NDF_KEYSTORE_BASE64 }}")
+          $keystore = Join-Path $env:RUNNER_TEMP "nirwana-release.keystore"
+          [IO.File]::WriteAllBytes($keystore, $bytes)
+          $env:NDF_KEYSTORE = $keystore
+          ./tools/build-windows.ps1
+          ./tools/build-android.ps1
+          ./tools/checksums.ps1
+      - uses: softprops/action-gh-release@6cbd405e2c4e67a21c47fa9e383d020e4e28b836
+        with:
+          generate_release_notes: true
+          files: |
+            dist/NirwanaDarkForest-Windows-x64.zip
+            dist/NirwanaDarkForest-Setup-x64.exe
+            dist/NirwanaDarkForest-Android-arm64.apk
+            dist/SHA256SUMS.txt
