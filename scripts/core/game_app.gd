@@ -75,6 +75,7 @@ func _connect_ui() -> void:
 	ui.lobby_start.connect(func():
 		if not network.start_match(_new_seed(), _last_rules): _network_message = "Os dois jogadores precisam estar prontos."
 	)
+	ui.pause_requested.connect(_request_pause)
 	ui.resume_requested.connect(func(): get_tree().paused = false; ui.close_pause())
 	ui.menu_requested.connect(_return_to_menu)
 	ui.restart_requested.connect(_restart)
@@ -97,13 +98,13 @@ func _connect_network() -> void:
 	network.result_received.connect(_on_network_result)
 	network.rooms_changed.connect(ui.update_rooms)
 	network.lobby_changed.connect(func(lobby: Dictionary):
-		if session == null or not session.started or session.ended:
+		if not network.match_active and (session == null or not session.started or session.ended):
 			ui.show_lobby(lobby, network.role == "host", _network_message)
 	)
 	network.status_changed.connect(func(message: String):
 		_network_message = message
 		if is_instance_valid(ui.hud): ui.hud.notify(message)
-		elif not network.participants.is_empty() and (session == null or not session.started or session.ended): ui.show_lobby({"participants": network.participants, "ready": network.get("ready_states"), "ip": network.local_ip(), "port": network.port}, network.role == "host", message)
+		elif not network.match_active and not network.participants.is_empty() and (session == null or not session.started or session.ended): ui.show_lobby({"participants": network.participants, "ready": network.get("ready_states"), "ip": network.local_ip(), "port": network.port}, network.role == "host", message)
 	)
 	network.peer_lost.connect(_on_peer_lost)
 	network.peer_reconnected.connect(_on_peer_reconnected)
@@ -220,8 +221,14 @@ func _process(delta: float) -> void:
 	_update_spectator(delta)
 	_update_prompt()
 	if is_instance_valid(ui.hud) and not get_tree().paused:
-		if Input.is_action_just_pressed("pause"): ui.show_pause()
+		if Input.is_action_just_pressed("pause"): _request_pause()
 		if Input.is_action_just_pressed("inventory"): ui.toggle_inventory()
+
+
+func _request_pause() -> void:
+	if network.role == "offline": get_tree().paused = true
+	ui.close_inventory()
+	ui.show_pause()
 
 
 func _update_prompt() -> void:

@@ -2,6 +2,23 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.1] — 2026-12-07
+
+### Corrigido
+
+- Substituição de menus adiada ao fim do frame para não liberar botões durante seus próprios sinais.
+- Fechamento do tutorial retoma a simulação e atualiza lua, clima e iluminação antes da partida.
+- Inventário rolável, nomes legíveis, ações fixas e pausa centralizados na área visível; pausa solo e retorno das configurações retomam corretamente.
+- Ações de inventário e pausa não são mais consumidas pelo personagem antes da interface; áreas de toque verificadas com viewport escalado.
+- Atualizações de lobby não substituem o HUD nem os controles durante uma partida ativa ou reconexão.
+- Fechamento de painéis adiado ao fim do frame.
+
+### Adicionado
+
+- Regressões para tutorial, menus, inventário, pausa e retomada.
+- Rotina controlada de release, atualização de portal com procedência das capturas e verificação de produção por versão.
+- Backup com manifesto SHA-256, leitura de todos os arquivos, CRC, clone/fsck e execução do projeto restaurado.
+
 ## [1.0.0] — 2026-12-07
 
 ### Adicionado

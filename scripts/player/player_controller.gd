@@ -165,6 +165,7 @@ func _read_input(delta: float) -> Dictionary:
 	var held: Dictionary = {}
 	var just: Array = []
 	for action in InputBindings.ACTIONS:
+		if action in ["inventory", "pause"]: continue
 		held[action] = Input.is_action_pressed(action) or bool(touch_buttons.get(action, false))
 		if Input.is_action_just_pressed(action) or bool(touch_buttons.get("just_" + action, false)):
 			just.append(action)

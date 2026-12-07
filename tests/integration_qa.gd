@@ -31,7 +31,37 @@ func _run() -> void:
 	check(app.spawns.enemies.size() >= 1 and app.spawns.animals.size() == 12, "ecosystem populated")
 	check(app.ui.root.size == root.get_visible_rect().size, "responsive root")
 	check(app.ui.hud.size == root.get_visible_rect().size, "responsive hud")
+	paused = true
+	app.ui.show_tutorial()
+	for button in app.ui.root.find_children("*", "Button", true, false):
+		if button.text == "ENTENDI": button.pressed.emit()
+	check(not paused and is_instance_valid(app.ui.hud), "tutorial close resumes match")
+	app.network.match_active = true
+	var active_root := app.ui.root
+	app.network._emit_lobby()
+	check(app.ui.root == active_root, "active match ignores lobby updates")
+	app.network.match_active = false
 	_touch()
+	for item_id in ["bandage", "water", "fruit", "wood"]: app.session.give_item("host", item_id, 1)
+	app.ui.toggle_inventory()
+	await process_frame
+	var inventory_rect: Rect2 = app.ui._inventory_panel.get_global_rect()
+	check(inventory_rect.position >= Vector2.ZERO and inventory_rect.end <= app.ui.root.size, "inventory inside viewport")
+	var close_button: Button
+	for button in app.ui._inventory_panel.find_children("*", "Button", true, false):
+		if button.text == "FECHAR": close_button = button
+	check(close_button != null and close_button.get_global_rect().end.y <= inventory_rect.end.y, "inventory close action visible")
+	var labels_readable := false
+	for label in app.ui._inventory_panel.find_children("*", "Label", true, false):
+		if label.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS and label.custom_minimum_size.x >= 160: labels_readable = true
+	check(labels_readable, "inventory item labels legible")
+	app.ui.close_inventory()
+	app._request_pause()
+	await process_frame
+	var pause_rect: Rect2 = app.ui._pause_panel.get_global_rect()
+	check(paused and pause_rect.position >= Vector2.ZERO and pause_rect.end <= app.ui.root.size, "pause inside viewport")
+	app.ui.resume_requested.emit()
+	check(not paused, "resume closes pause state")
 	var player: SurvivorController = app.controllers["host"]
 	app.session.tick(0.6)
 	var enemy := app.spawns.spawn_enemy_at("zombie", player.global_position + Vector3(0, 0, -3))
@@ -80,6 +110,15 @@ func _run() -> void:
 		if i < 2: app.session.tick(5.0)
 	check(app.session.ended and app.history.records.size() == 1, "third death and history")
 	check(app.ui.root != null, "result screen")
+	app.ui.show_menu()
+	var previous_root := app.ui.root
+	var solo_button: Button
+	for button in previous_root.find_children("*", "Button", true, false):
+		if button.text == "JOGAR SOLO": solo_button = button
+	check(solo_button != null, "main menu solo button")
+	if solo_button:
+		solo_button.pressed.emit()
+		check(app.ui.root != previous_root and not previous_root.is_inside_tree() and previous_root.is_queued_for_deletion(), "deferred menu replacement")
 	var history_path := app.history.path
 	app.audio.stop_all()
 	app.queue_free()
@@ -118,6 +157,21 @@ func _touch() -> void:
 	_touch_event(touch, 3, positions["attack"], false)
 	check(touch.consume_look() == Vector2.ZERO and not touch.buttons.get("attack", false), "touch release")
 	touch.buttons["just_attack"] = false
+	var previous_scale := root.content_scale_size
+	root.content_scale_size = Vector2i(640, 360)
+	touch.size = Vector2(640, 360)
+	var scaled_attack: Vector2 = touch._button_positions()["attack"]
+	_touch_event(touch, 4, scaled_attack, true)
+	check(touch.buttons.get("attack", false), "scaled screen touch coordinates")
+	_touch_event(touch, 4, scaled_attack, false)
+	touch.buttons["just_attack"] = false
+	root.content_scale_size = previous_scale
+	touch.size = root.get_visible_rect().size
+	var local_player: SurvivorController = app.controllers["host"]
+	local_player.touch_buttons = {"just_inventory": true, "just_pause": true}
+	var ui_input := local_player._read_input(0.016)
+	check(local_player.touch_buttons.get("just_inventory", false) and local_player.touch_buttons.get("just_pause", false) and not ui_input["just"].has("inventory") and not ui_input["just"].has("pause"), "ui actions preserved for interface")
+	local_player.touch_buttons = {}
 
 
 func _touch_event(touch: TouchControls, index: int, position: Vector2, pressed: bool) -> void:
