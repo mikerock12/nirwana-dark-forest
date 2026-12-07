@@ -89,6 +89,17 @@ def main() -> None:
         shutil.copy2(release / name, DRIVE / "03 - Builds Windows" / name)
     shutil.copy2(release / OFFICIAL[2], DRIVE / "04 - Builds Android" / OFFICIAL[2])
     shutil.copy2(release / "SHA256SUMS.txt", DRIVE / "04 - Builds Android" / "SHA256SUMS.txt")
+    previous = ROOT / ".work" / "release-v1.0.0"
+    if previous.is_dir():
+        verify_official_assets(previous)
+        for name in OFFICIAL[:2]:
+            destination = DRIVE / "03 - Builds Windows" / "Anteriores" / "v1.0.0" / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(previous / name, destination)
+        destination = DRIVE / "04 - Builds Android" / "Anteriores" / "v1.0.0"
+        destination.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(previous / OFFICIAL[2], destination / OFFICIAL[2])
+        shutil.copy2(previous / "SHA256SUMS.txt", destination / "SHA256SUMS.txt")
     docs_zip = DRIVE / "06 - Documentacao" / "documentacao.zip"
     documents = [(path, path.relative_to(ROOT).as_posix()) for path in (ROOT / "docs").rglob("*") if path.is_file()]
     documents += [(ROOT / name, name) for name in ["README.md", "CHANGELOG.md", "ROADMAP.md", "SECURITY.md", "LICENSE"]]
