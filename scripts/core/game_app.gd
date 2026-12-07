@@ -75,6 +75,7 @@ func _connect_ui() -> void:
 	ui.lobby_start.connect(func():
 		if not network.start_match(_new_seed(), _last_rules): _network_message = "Os dois jogadores precisam estar prontos."
 	)
+	ui.pause_requested.connect(_request_pause)
 	ui.resume_requested.connect(func(): get_tree().paused = false; ui.close_pause())
 	ui.menu_requested.connect(_return_to_menu)
 	ui.restart_requested.connect(_restart)
@@ -220,8 +221,13 @@ func _process(delta: float) -> void:
 	_update_spectator(delta)
 	_update_prompt()
 	if is_instance_valid(ui.hud) and not get_tree().paused:
-		if Input.is_action_just_pressed("pause"): ui.show_pause()
+		if Input.is_action_just_pressed("pause"): _request_pause()
 		if Input.is_action_just_pressed("inventory"): ui.toggle_inventory()
+
+
+func _request_pause() -> void:
+	if network.role == "offline": get_tree().paused = true
+	ui.show_pause()
 
 
 func _update_prompt() -> void:

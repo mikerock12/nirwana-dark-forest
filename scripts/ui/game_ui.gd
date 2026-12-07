@@ -8,6 +8,7 @@ signal discover_requested
 signal lobby_ready(value: bool)
 signal lobby_start
 signal lobby_character(value: String)
+signal pause_requested
 signal resume_requested
 signal menu_requested
 signal restart_requested
@@ -52,7 +53,9 @@ func _resize() -> void:
 
 
 func _base(dark: bool = true) -> Control:
-	if is_instance_valid(root): root.free()
+	if is_instance_valid(root):
+		root.hide()
+		root.queue_free()
 	root = Control.new()
 	add_child(root)
 	root.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -178,7 +181,7 @@ func show_menu() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	_text(box, "A floresta muda. A noite observa. Sobreviva.", 18)
-	_text(box, "SMELLS LIKE TECH  ·  v1.0.0", 12)
+	_text(box, "SMELLS LIKE TECH  ·  v" + str(ProjectSettings.get_setting("application/config/version")), 12)
 	_button(box, "JOGAR SOLO", func(): show_setup("solo"))
 	_button(box, "CRIAR SALA LAN", func(): show_setup("host"))
 	_button(box, "ENCONTRAR / ENTRAR POR IP", func(): show_join())
@@ -319,7 +322,7 @@ func _process(_delta: float) -> void:
 		toggle_inventory()
 	if touch.buttons.get("just_pause", false):
 		touch.buttons["just_pause"] = false
-		show_pause()
+		pause_requested.emit()
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -328,7 +331,10 @@ func show_pause() -> void:
 	if is_instance_valid(_pause_panel): return
 	_pause_panel = PanelContainer.new()
 	_pause_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_pause_panel.position = Vector2(-210, -180)
+	_pause_panel.offset_left = -210
+	_pause_panel.offset_top = -180
+	_pause_panel.offset_right = 210
+	_pause_panel.offset_bottom = 180
 	_pause_panel.custom_minimum_size = Vector2(420, 360)
 	_pause_panel.add_theme_stylebox_override("panel", _panel_style())
 	root.add_child(_pause_panel)
@@ -345,18 +351,24 @@ func show_pause() -> void:
 
 
 func close_pause() -> void:
-	if is_instance_valid(_pause_panel): _pause_panel.free()
+	if is_instance_valid(_pause_panel):
+		_pause_panel.hide()
+		_pause_panel.queue_free()
 	if is_instance_valid(touch) and not touch.visible: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func toggle_inventory() -> void:
 	if is_instance_valid(_inventory_panel):
-		_inventory_panel.free()
+		_inventory_panel.hide()
+		_inventory_panel.queue_free()
 		return
 	if not is_instance_valid(hud) or hud.session == null: return
 	_inventory_panel = PanelContainer.new()
 	_inventory_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_inventory_panel.position = Vector2(-330, -245)
+	_inventory_panel.offset_left = -330
+	_inventory_panel.offset_top = -245
+	_inventory_panel.offset_right = 330
+	_inventory_panel.offset_bottom = 245
 	_inventory_panel.custom_minimum_size = Vector2(660, 490)
 	_inventory_panel.add_theme_stylebox_override("panel", _panel_style())
 	root.add_child(_inventory_panel)
@@ -379,7 +391,9 @@ func toggle_inventory() -> void:
 
 
 func close_inventory() -> void:
-	if is_instance_valid(_inventory_panel): _inventory_panel.free()
+	if is_instance_valid(_inventory_panel):
+		_inventory_panel.hide()
+		_inventory_panel.queue_free()
 
 
 func show_results(summary: Dictionary, record: int) -> void:
@@ -446,7 +460,9 @@ func show_settings(return_to: String = "menu") -> void:
 		)
 	_button(box, "RESTAURAR CONTROLES TOQUE", func(): settings_changed.emit("touch_layout", {}))
 	_button(box, "VOLTAR", func():
-		if _return == "game": show_game(game, local_id, controller)
+		if _return == "game":
+			resume_requested.emit()
+			show_game(game, local_id, controller)
 		else: show_menu()
 	)
 
@@ -500,6 +516,7 @@ func show_tutorial() -> void:
 	_text(box, "Explore cabanas, prepare carne crua com madeira perto de fogueiras, ouça os carros antes de atravessar e compartilhe recursos deixando itens no chão. Noite, lua, clima e estação alteram as ameaças. A sessão termina quando todos esgotam as vidas.")
 	_button(box, "ENTENDI", func():
 		settings_changed.emit("tutorial_seen", true)
+		get_tree().paused = false
 		if game != null and game.started and not game.ended: show_game(game, local_id, controller)
 		else: show_menu()
 	)
