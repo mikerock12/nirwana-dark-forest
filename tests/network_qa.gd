@@ -97,7 +97,7 @@ func _host_tick() -> void:
 		app.session.finish("QA LAN concluída")
 		result_sent = true
 		phase = 7
-	elif phase == 7 and FileAccess.file_exists(work + "/result.json"):
+	elif phase == 7 and FileAccess.file_exists(work + "/result.json") and app.network.pending_result.get("acknowledged", false):
 		var result: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(work + "/result.json"))
 		check(result.get("match_id", "") == app.session.match_id, "same match result on client")
 		check(app.network.pending_result.get("acknowledged", false), "result acknowledged")
@@ -166,6 +166,7 @@ func check(value: bool, name: String) -> void:
 
 func _finish() -> void:
 	finishing = true
+	app.audio.stop_all()
 	print("NET_QA_RESULT ", mode, " failures=", failures.size())
 	for path in [app.history.path, app.history.path + ".bak", app.history.path + ".tmp"]:
 		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

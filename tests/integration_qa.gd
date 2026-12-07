@@ -81,6 +81,7 @@ func _run() -> void:
 	check(app.session.ended and app.history.records.size() == 1, "third death and history")
 	check(app.ui.root != null, "result screen")
 	var history_path := app.history.path
+	app.audio.stop_all()
 	app.queue_free()
 	await process_frame
 	await process_frame
