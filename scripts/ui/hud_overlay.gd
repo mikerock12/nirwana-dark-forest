@@ -28,7 +28,9 @@ func build(game: GameSession, id: String, controller: SurvivorController) -> voi
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_preset(PRESET_TOP_LEFT)
 	size = get_viewport().get_visible_rect().size
-	get_viewport().size_changed.connect(func(): size = get_viewport().get_visible_rect().size)
+	get_viewport().size_changed.connect(func():
+		if is_inside_tree(): size = get_viewport().get_visible_rect().size
+	)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hp = _bar(Color("b84d42"), Vector2(24, 58))
 	_stamina = _bar(Color("c6ae62"), Vector2(24, 84))

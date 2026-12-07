@@ -54,8 +54,9 @@ func _resize() -> void:
 
 func _base(dark: bool = true) -> Control:
 	if is_instance_valid(root):
-		root.hide()
-		root.queue_free()
+		var previous := root
+		remove_child(previous)
+		previous.queue_free()
 	root = Control.new()
 	add_child(root)
 	root.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -373,18 +374,35 @@ func toggle_inventory() -> void:
 	_inventory_panel.add_theme_stylebox_override("panel", _panel_style())
 	root.add_child(_inventory_panel)
 	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_inventory_panel.add_child(box)
 	_text(box, "INVENTÁRIO · 8 SLOTS", 24)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+	var items := VBoxContainer.new()
+	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(items)
 	var player: PlayerState = hud.session.players[hud.local_id]
 	for slot in player.inventory.slots:
 		if slot.is_empty(): continue
 		var item_id := str(slot["id"])
 		var row := HBoxContainer.new()
-		box.add_child(row)
-		_text(row, "%s ×%d" % [hud.session.catalog[item_id]["name"], int(slot["count"])])
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		items.add_child(row)
+		var item_label := _text(row, "%s ×%d" % [hud.session.catalog[item_id]["name"], int(slot["count"])])
+		item_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		item_label.custom_minimum_size = Vector2(160, 42)
+		item_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		item_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		item_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		item_label.clip_text = true
 		_button(row, "USAR", func(): inventory_action.emit("consume", item_id, 1))
 		_button(row, "DIVIDIR 1", func(): inventory_action.emit("drop", item_id, 1))
-		_button(row, "DESCARTAR TUDO", func(): inventory_action.emit("drop", item_id, int(slot["count"])))
+		_button(row, "DESCARTAR", func(): inventory_action.emit("drop", item_id, int(slot["count"])))
 	_button(box, "PREPARAR CARNE (perto de fogueira · usa madeira)", func(): inventory_action.emit("cook", "raw_meat", 1))
 	_button(box, "FECHAR", toggle_inventory)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
