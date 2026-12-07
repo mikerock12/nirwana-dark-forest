@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -27,23 +28,36 @@ def sha(path: Path) -> str:
     return h.hexdigest()
 
 
+def write_zip(destination: Path, files: list[tuple[Path, str]]) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix="ndf-archive-", suffix=".zip", dir=ROOT / ".work", delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+            for path, name in files:
+                if not path.is_file():
+                    continue
+                if path.suffix.lower() in PRIVATE_SUFFIXES or path.name in {".env", ".dev.vars", "export_credentials.cfg"}:
+                    raise RuntimeError(f"Sensitive file refused: {path}")
+                archive.write(path, name)
+        with zipfile.ZipFile(temporary) as archive:
+            bad = archive.testzip()
+            if bad:
+                raise RuntimeError(f"CRC failure in {temporary}: {bad}")
+        shutil.copy2(temporary, destination)
+        if sha(temporary) != sha(destination):
+            raise RuntimeError(f"Drive archive hash mismatch: {destination}")
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def zip_tree(destination: Path, source: Path, tracked_only: bool = False) -> None:
     if tracked_only:
         names = [name for name in subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0") if name]
         files = [(ROOT / name, name) for name in names]
     else:
         files = [(p, p.relative_to(source).as_posix()) for p in source.rglob("*") if p.is_file() and not any(part in SKIP for part in p.relative_to(source).parts)]
-    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        for path, name in files:
-            if not path.is_file():
-                continue
-            if path.suffix.lower() in PRIVATE_SUFFIXES or path.name in {".env", ".dev.vars", "export_credentials.cfg"}:
-                raise RuntimeError(f"Sensitive file refused: {path}")
-            archive.write(path, name)
-    with zipfile.ZipFile(destination) as archive:
-        bad = archive.testzip()
-        if bad:
-            raise RuntimeError(f"CRC failure in {destination}: {bad}")
+    write_zip(destination, files)
 
 
 def verify_official_assets(release: Path) -> None:
@@ -81,7 +95,11 @@ def main() -> None:
     source_zip = DRIVE / "01 - Codigo Fonte" / "nirwana-dark-forest-source.zip"
     zip_tree(source_zip, ROOT, tracked_only=True)
     bundle = DRIVE / "01 - Codigo Fonte" / "historico.bundle"
-    subprocess.run(["git", "bundle", "create", str(bundle), "--all"], cwd=ROOT, check=True)
+    local_bundle = ROOT / ".work" / f"historico-{stamp}.bundle"
+    subprocess.run(["git", "bundle", "create", str(local_bundle), "--all"], cwd=ROOT, check=True)
+    shutil.copy2(local_bundle, bundle)
+    if sha(local_bundle) != sha(bundle):
+        raise RuntimeError("Drive Git bundle hash mismatch")
     zip_tree(DRIVE / "05 - Assets e Modelos 3D" / "assets-completos.zip", ROOT / "assets")
     for original, label in [(BASE / "DarkEvilGore", "DarkEvilGore"), (BASE / "NirwanaDarkExtermination", "NirwanaDarkExtermination")]:
         zip_tree(DRIVE / "02 - Projetos Originais" / f"{label}.zip", original)
@@ -104,9 +122,7 @@ def main() -> None:
     documents = [(path, path.relative_to(ROOT).as_posix()) for path in (ROOT / "docs").rglob("*") if path.is_file()]
     documents += [(ROOT / name, name) for name in ["README.md", "CHANGELOG.md", "ROADMAP.md", "SECURITY.md", "LICENSE"]]
     documents += [(BASE / "NIRWANA_DARK_FOREST_MASTER.md", "docs/NIRWANA_DARK_FOREST_MASTER.md")]
-    with zipfile.ZipFile(docs_zip, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path, name in documents:
-            archive.write(path, name)
+    write_zip(docs_zip, documents)
     reports_zip = DRIVE / "08 - Relatorios de Testes" / "relatorios-e-capturas.zip"
     zip_tree(reports_zip, ROOT / "reports")
     private_source = ROOT / ".work" / "backup-private" / "nirwana-signing.ndfenc"
@@ -141,7 +157,7 @@ def main() -> None:
         with zipfile.ZipFile(source_zip) as archive:
             archive.extractall(restored_source)
         clone = target / "git-restore"
-        subprocess.run(["git", "clone", str(bundle), str(clone)], check=True, capture_output=True)
+        subprocess.run(["git", "clone", str(bundle), str(clone)], check=True, capture_output=True, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"})
         restored_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=clone).decode().strip()
         if restored_commit != commit:
             raise RuntimeError(f"Git restore mismatch: {restored_commit} != {commit}")

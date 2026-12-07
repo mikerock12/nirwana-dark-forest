@@ -64,7 +64,7 @@ $portalBranch = "release/nirwana-v$Version"
 Invoke-Checked "git" @("-C", $portal, "switch", "-c", $portalBranch)
 Invoke-Checked "python" @((Join-Path $PSScriptRoot "update_portal.py"), "--root", $portal, "--version", $Version)
 Invoke-Checked "npm" @("--prefix", $portal, "run", "verify")
-Invoke-Checked "git" @("-C", $portal, "add", "site/games-catalog.mjs")
+Invoke-Checked "git" @("-C", $portal, "add", "site/games-catalog.mjs", "tests/games.test.mjs")
 Invoke-Checked "git" @("-C", $portal, "commit", "-m", "feat(games): publish Nirwana Dark Forest $Version")
 Invoke-Checked "git" @("-C", $portal, "push", "-u", "origin", $portalBranch)
 $portalPr = (gh pr create --repo mikerock12/softwares-smells-like-tech --base main --head $portalBranch --title "Nirwana Dark Forest $Version" --body "Atualiza o portal para a release $Version validada pelo CI. Verificação local executada com npm run verify.").Trim()
