@@ -56,6 +56,7 @@ func _filter_accessories(node: Node) -> void:
 
 
 func _apply_kenney_material(node: Node) -> void:
+	if DisplayServer.get_name() == "headless": return
 	if node is MeshInstance3D:
 		var material := StandardMaterial3D.new()
 		material.albedo_texture = load("res://assets/models/kenney/Textures/colormap.png")

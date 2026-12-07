@@ -40,7 +40,7 @@ def source_for(relative: str) -> tuple[str, str, str, str]:
 def main() -> None:
     rows = []
     for path in sorted(ASSETS.rglob("*")):
-        if not path.is_file() or path.suffix in {".import", ".csv", ".txt", ".md"}:
+        if not path.is_file() or path.suffix in {".import", ".csv", ".txt", ".md", ".translation"}:
             continue
         relative = path.relative_to(ASSETS).as_posix()
         author, url, license_name, changes = source_for(relative)
