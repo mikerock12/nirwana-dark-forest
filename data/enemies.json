@@ -1,0 +1,11 @@
+{
+  "zombie": {"name": "Zumbi errante", "model": "zombie", "hp": 60, "speed": 1.35, "damage": 12, "range": 1.5, "score": 100, "cooldown": 1.2},
+  "zombie_runner": {"name": "Zumbi faminto", "model": "zombie_thin", "hp": 45, "speed": 3.4, "damage": 10, "range": 1.45, "score": 100, "cooldown": 0.9},
+  "zombie_brute": {"name": "Zumbi resistente", "model": "zombie_thin", "hp": 180, "speed": 0.95, "damage": 26, "range": 1.8, "score": 150, "cooldown": 1.6, "scale": 1.25},
+  "vampire": {"name": "Vampiro", "model": "vampire", "hp": 100, "speed": 3.2, "damage": 18, "range": 1.7, "score": 250, "cooldown": 1.1, "night": true},
+  "vampire_stalker": {"name": "Vampiro predador", "model": "vampire", "hp": 80, "speed": 4.2, "damage": 15, "range": 1.6, "score": 250, "cooldown": 0.8, "night": true, "scale": 0.9},
+  "witch": {"name": "Bruxa do bosque", "model": "witch", "hp": 90, "speed": 1.6, "damage": 16, "range": 14, "score": 300, "cooldown": 2.4, "ranged": true},
+  "witch_storm": {"name": "Bruxa da tempestade", "model": "witch", "hp": 120, "speed": 1.9, "damage": 22, "range": 17, "score": 300, "cooldown": 2.0, "ranged": true, "scale": 1.1},
+  "werewolf": {"name": "Lobisomem", "model": "werewolf", "hp": 180, "speed": 3.8, "damage": 25, "range": 2.0, "score": 350, "cooldown": 1.35, "night": true},
+  "werewolf_alpha": {"name": "Lobisomem alfa", "model": "werewolf", "hp": 260, "speed": 4.1, "damage": 32, "range": 2.2, "score": 350, "cooldown": 1.5, "night": true, "scale": 1.2}
+}
