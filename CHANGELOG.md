@@ -8,7 +8,9 @@ Todas as mudanças relevantes são registradas aqui. O formato segue as convenç
 
 - Substituição de menus adiada ao fim do frame para não liberar botões durante seus próprios sinais.
 - Fechamento do tutorial retoma a simulação e atualiza lua, clima e iluminação antes da partida.
-- Inventário e pausa centralizados na área visível; pausa solo e retorno das configurações retomam corretamente.
+- Inventário rolável, nomes legíveis, ações fixas e pausa centralizados na área visível; pausa solo e retorno das configurações retomam corretamente.
+- Ações de inventário e pausa não são mais consumidas pelo personagem antes da interface; áreas de toque verificadas com viewport escalado.
+- Atualizações de lobby não substituem o HUD nem os controles durante uma partida ativa ou reconexão.
 - Fechamento de painéis adiado ao fim do frame.
 
 ### Adicionado

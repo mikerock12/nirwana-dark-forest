@@ -98,13 +98,13 @@ func _connect_network() -> void:
 	network.result_received.connect(_on_network_result)
 	network.rooms_changed.connect(ui.update_rooms)
 	network.lobby_changed.connect(func(lobby: Dictionary):
-		if session == null or not session.started or session.ended:
+		if not network.match_active and (session == null or not session.started or session.ended):
 			ui.show_lobby(lobby, network.role == "host", _network_message)
 	)
 	network.status_changed.connect(func(message: String):
 		_network_message = message
 		if is_instance_valid(ui.hud): ui.hud.notify(message)
-		elif not network.participants.is_empty() and (session == null or not session.started or session.ended): ui.show_lobby({"participants": network.participants, "ready": network.get("ready_states"), "ip": network.local_ip(), "port": network.port}, network.role == "host", message)
+		elif not network.match_active and not network.participants.is_empty() and (session == null or not session.started or session.ended): ui.show_lobby({"participants": network.participants, "ready": network.get("ready_states"), "ip": network.local_ip(), "port": network.port}, network.role == "host", message)
 	)
 	network.peer_lost.connect(_on_peer_lost)
 	network.peer_reconnected.connect(_on_peer_reconnected)
@@ -227,6 +227,7 @@ func _process(delta: float) -> void:
 
 func _request_pause() -> void:
 	if network.role == "offline": get_tree().paused = true
+	ui.close_inventory()
 	ui.show_pause()
 
 
