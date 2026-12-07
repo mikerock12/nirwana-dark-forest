@@ -83,8 +83,7 @@ func _run() -> void:
 	var history_path := app.history.path
 	app.audio.stop_all()
 	app.queue_free()
-	await process_frame
-	await process_frame
+	for i in 10: await process_frame
 	for path in [history_path, history_path + ".bak", history_path + ".tmp"]:
 		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("INTEGRATION_QA checks=%d failures=%d" % [checks, failures.size()])
