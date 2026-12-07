@@ -32,11 +32,15 @@ func _loop(name: String, bus: String) -> AudioStreamPlayer:
 	return player
 
 
-func _exit_tree() -> void:
+func stop_all() -> void:
 	for child in get_children():
 		if child is AudioStreamPlayer or child is AudioStreamPlayer3D:
 			child.stop()
 			child.stream = null
+
+
+func _exit_tree() -> void:
+	stop_all()
 
 
 func play_ui(name: String = "click") -> void:
