@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([string]$Setup = "dist/NirwanaDarkForest-Setup-x64.exe")
+param(
+    [string]$Setup = "dist/NirwanaDarkForest-Setup-x64.exe",
+    [string]$Portable = "dist/Windows/NirwanaDarkForest.exe"
+)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $setupPath = Join-Path $root $Setup
@@ -10,7 +13,7 @@ $installLog = Join-Path $reports "installer.log"
 $process = Start-Process $setupPath -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$target`"", "/LOG=`"$installLog`"") -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
 $installed = Join-Path $target "NirwanaDarkForest.exe"
-$portable = Join-Path $root "dist\Windows\NirwanaDarkForest.exe"
+$portable = Join-Path $root $Portable
 if (-not (Test-Path $installed)) { throw "Installed executable missing" }
 $expected = (Get-FileHash $portable -Algorithm SHA256).Hash
 $actual = (Get-FileHash $installed -Algorithm SHA256).Hash
