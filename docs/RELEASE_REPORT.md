@@ -51,6 +51,25 @@ Os três arquivos foram baixados novamente da release em `.work/release-download
 
 A compilação não é apresentada como prova de funcionalidade. Detalhes e estados parciais estão em `QA_MATRIX.md` e `PERFORMANCE.md`.
 
+## Manutenção 1.0.1 publicada
+
+- PR3: https://github.com/mikerock12/nirwana-dark-forest/pull/3, merge `3b4acabaf024d386766821d0e3911d57a06d8386`.
+- CI final `47877485528`; release oficial `47878362694`; tag `v1.0.1`.
+- Release: https://github.com/mikerock12/nirwana-dark-forest/releases/tag/v1.0.1
+- Setup: 40.910.233 B, SHA-256 `5ae2b4a209d47482e4e07fb2d98a424631096729ed2af7b393705acebc176ce3`.
+- ZIP: 52.127.423 B, SHA-256 `8037eb72f25bc46ee2c1c3802bc18498816dd7bebe7c1e082cb88f4c04dcd29f`.
+- APK ARM64: 39.664.434 B, SHA-256 `17f0d90c10d708e6bb5eedb81550ba1447cfabb2b14eba1f5ef9a563136c937b`.
+- Artefatos baixados da release, conferidos por SHA-256/tamanho/API; Setup oficial instalado/executado/desinstalado.
+- Portal PR122 mesclado; Worker `64573a68-c254-4e71-9767-bf44014c26e0`. Produção 1.0.1: páginas 200, três APIs/redirects exatos e privado 401.
+
+## Backup 1.0.1
+
+- Destino: `G:\Meu Drive\Backups\Nirwana - Dark Forest`.
+- Snapshot versionado: `07 - Backups Versionados/v1.0.1-20261207-211313Z-3b4acabaf0`.
+- 48 arquivos, 2.317.328.838 bytes no manifesto, incluindo fontes, histórico, originais, assets, builds atuais/anteriores, documentação, relatórios e assinatura somente criptografada.
+- Leitura local e SHA-256 de todos os arquivos, CRC dos ZIPs, clone/fsck do bundle, importação, domínio e integração no projeto restaurado aprovados.
+- Pasta e nove subpastas visualizadas no Google Drive, com proprietário `eu`; hashes remotos de todos os objetos não são fornecidos pela interface usada. Limitações físicas permanecem em `KNOWN_LIMITATIONS.md`.
+
 ## Caminhos locais
 
 - Projeto: `D:\PROJETOS\SoftwaresSmellsLikeTech\Nirwana-DarkFlorest\NirwanaDarkForest`.
