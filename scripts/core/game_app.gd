@@ -1,0 +1,721 @@
+class_name GameApp
+extends Node3D
+
+var settings: SettingsStore
+var history: HistoryStore
+var network: NetworkSession
+var ui: GameUI
+var audio: AudioDirector
+var session: GameSession
+var world: ForestWorld
+var environment: EnvironmentDirector
+var spawns: SpawnDirector
+var traffic: TrafficDirector
+var controllers: Dictionary = {}
+var pickups: Dictionary = {}
+var local_id := "host"
+var _last_rules: Dictionary = {}
+var _participants: Array = []
+var _last_seed := 0
+var _input_left := 0.0
+var _snapshot_left := 0.0
+var _sequence := 0
+var _disconnected: Dictionary = {}
+var _combat_rng := RandomNumberGenerator.new()
+var _spectator: Camera3D
+var _capture_path := ""
+var _network_message := ""
+var _host_lost_msec := 0
+var _last_items_signature := ""
+
+
+func _ready() -> void:
+	get_tree().auto_accept_quit = false
+	InputBindings.configure()
+	settings = SettingsStore.new()
+	add_child(settings)
+	settings.apply()
+	InputBindings.configure(settings.values.get("key_bindings", {}))
+	history = HistoryStore.new()
+	add_child(history)
+	audio = AudioDirector.new()
+	add_child(audio)
+	network = NetworkSession.new()
+	add_child(network)
+	ui = GameUI.new()
+	ui.settings = settings.values
+	ui.history = history
+	add_child(ui)
+	_connect_ui()
+	_connect_network()
+	ui.show_menu()
+	_read_qa_args()
+
+
+func _connect_ui() -> void:
+	ui.start_solo.connect(func(character: String, rules: Dictionary):
+		_last_seed = _new_seed()
+		_last_rules = rules
+		_participants = [{"id": "host", "name": settings.values["profile_name"], "character": character, "connected": true}]
+		_start_match(_last_seed, rules, _participants)
+	)
+	ui.host_lan.connect(func(profile: String, character: String, rules: Dictionary):
+		ui._character = character
+		_last_rules = rules
+		if network.host_game("Floresta de %s" % profile, profile, character, rules) != OK: ui.show_setup("host")
+	)
+	ui.join_lan.connect(func(address: String, profile: String, character: String):
+		ui._character = character
+		network.set_meta("last_address", address)
+		network.join_game(address, profile, character, network.reconnect_token)
+	)
+	ui.discover_requested.connect(func(): network.start_discovery())
+	ui.lobby_character.connect(func(value: String): ui._character = value; network.set_character(value))
+	ui.lobby_ready.connect(func(_value: bool): network.set_ready_states(not bool(network.get("ready_states").get(network.local_player_id, false))))
+	ui.lobby_start.connect(func():
+		if not network.start_match(_new_seed(), _last_rules): _network_message = "Os dois jogadores precisam estar prontos."
+	)
+	ui.resume_requested.connect(func(): get_tree().paused = false; ui.close_pause())
+	ui.menu_requested.connect(_return_to_menu)
+	ui.restart_requested.connect(_restart)
+	ui.settings_changed.connect(_change_setting)
+	ui.inventory_action.connect(_inventory_command)
+	ui.export_requested.connect(func():
+		var path := "user://nirwana-history-export.json"
+		var result := history.export_json(path)
+		print("HISTORY_EXPORT ", ProjectSettings.globalize_path(path), " result=", result)
+	)
+	ui.clear_history_requested.connect(func(): history.clear())
+	ui.exit_requested.connect(_quit_clean)
+
+
+func _connect_network() -> void:
+	network.match_started.connect(_start_match)
+	network.input_received.connect(_on_network_input)
+	network.snapshot_received.connect(_apply_snapshot)
+	network.event_received.connect(_on_network_event)
+	network.result_received.connect(_on_network_result)
+	network.rooms_changed.connect(ui.update_rooms)
+	network.lobby_changed.connect(func(lobby: Dictionary):
+		if session == null or not session.started or session.ended:
+			ui.show_lobby(lobby, network.role == "host", _network_message)
+	)
+	network.status_changed.connect(func(message: String):
+		_network_message = message
+		if is_instance_valid(ui.hud): ui.hud.notify(message)
+		elif not network.participants.is_empty() and (session == null or not session.started or session.ended): ui.show_lobby({"participants": network.participants, "ready": network.get("ready_states"), "ip": network.local_ip(), "port": network.port}, network.role == "host", message)
+	)
+	network.peer_lost.connect(_on_peer_lost)
+	network.peer_reconnected.connect(_on_peer_reconnected)
+	network.host_lost.connect(func():
+		_host_lost_msec = Time.get_ticks_msec()
+		if is_instance_valid(ui.hud): ui.hud.notify("Conexão perdida. Reconecte para continuar; o host não será migrado.")
+	)
+
+
+func _new_seed() -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	return rng.randi_range(1, 2147483000)
+
+
+func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> void:
+	get_tree().paused = false
+	_clear_match()
+	_last_seed = seed_value
+	_last_rules = MatchRules.validated(rules)
+	_participants = participants.duplicate(true)
+	_combat_rng.seed = seed_value ^ 0x6da1
+	local_id = network.local_player_id if network.role != "offline" else "host"
+	session = GameSession.new()
+	session.player_respawned.connect(_on_respawn)
+	session.player_died.connect(_on_player_died)
+	session.finished.connect(_on_finished)
+	session.begin(seed_value, _last_rules, participants)
+	world = ForestWorld.new()
+	add_child(world)
+	world.build(seed_value, settings.values["quality"])
+	environment = EnvironmentDirector.new()
+	add_child(environment)
+	environment.build(world, settings.values["quality"], settings.values["reduce_flashes"])
+	spawns = SpawnDirector.new()
+	add_child(spawns)
+	spawns.loot_requested.connect(func(pos: Vector3, item: String, count: int): _create_session_item(item, count, pos))
+	spawns.hazard_created.connect(_create_hazard)
+	traffic = TrafficDirector.new()
+	add_child(traffic)
+	traffic.configure(seed_value)
+	var index := 0
+	for participant in participants:
+		var id := str(participant["id"])
+		var local: bool = id == local_id
+		var authority: bool = network.role != "client"
+		var controller := SurvivorController.new()
+		add_child(controller)
+		controller.position = world.safe_spawn + Vector3(index * 2.2, 0.1, index * 1.5)
+		controller.setup(id, str(participant["character"]), local, authority, session, world)
+		controller.sensitivity = settings.values["mouse_sensitivity"]
+		controller.pad_sensitivity = settings.values["pad_sensitivity"]
+		controller.fov = settings.values["fov"]
+		controller.camera_smoothing = settings.values["camera_smoothing"]
+		controller.reduce_shake = settings.values["reduce_shake"]
+		controller.command.connect(_on_player_command)
+		controllers[id] = controller
+		index += 1
+	spawns.configure(session, world, controllers.values())
+	traffic.players = controllers.values()
+	for i in 7: spawns._spawn_enemy()
+	for i in 12: spawns.spawn_animal()
+	_scatter_loot()
+	ui.show_game(session, local_id, controllers[local_id])
+	DisplayServer.screen_set_keep_on(true)
+	if not settings.values.get("tutorial_seen", false) and "--qa-play" not in OS.get_cmdline_user_args():
+		if network.role == "offline": get_tree().paused = true
+		ui.show_tutorial()
+	print("MATCH_STARTED ", session.match_id, " seed=", seed_value, " role=", network.role, " players=", participants.size())
+
+
+func _scatter_loot() -> void:
+	var origin := world.safe_spawn
+	var starters := [["pistol", 1], ["ammo_9mm", 24], ["bandage", 2], ["wood", 3], ["fruit", 2], ["water", 1]]
+	for i in starters.size():
+		_create_session_item(starters[i][0], starters[i][1], origin + Vector3(2.2 + i * 0.75, 0, 1.4))
+	var table := ["ammo_9mm", "ammo_shell", "ammo_rifle", "medkit", "bandage", "canned_food", "fruit", "water", "wood", "battery", "machete", "shotgun", "rifle"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _last_seed ^ 0x31ab
+	for i in 55:
+		var p := world.safe_position(origin, 15.0, 360.0)
+		_create_session_item(table[rng.randi_range(0, table.size() - 1)], 1, p)
+
+
+func _physics_process(delta: float) -> void:
+	if session == null or not session.started or session.ended: return
+	if _host_lost_msec > 0 and Time.get_ticks_msec() - _host_lost_msec >= MatchRules.RECONNECT_GRACE_SECONDS * 1000:
+		session.finish("Host desconectou", false)
+		return
+	var is_host := network.role != "client"
+	if is_host:
+		session.tick(delta)
+		_snapshot_left -= delta
+		if network.role == "host" and _snapshot_left <= 0.0:
+			_snapshot_left = 0.05
+			network.broadcast_snapshot(_make_snapshot())
+		_check_disconnected()
+	else:
+		_input_left -= delta
+		if _input_left <= 0.0 and controllers.has(local_id):
+			_input_left = 1.0 / 30.0
+			_sequence += 1
+			network.send_input(controllers[local_id].input_packet(), _sequence)
+
+
+func _process(delta: float) -> void:
+	if session == null or not session.started: return
+	var camera_position: Vector3 = controllers[local_id].global_position if controllers.has(local_id) else Vector3.ZERO
+	if controllers.has(local_id) and controllers[local_id].camera:
+		camera_position = controllers[local_id].camera.global_position
+	if environment: environment.update_from_clock(session.clock, delta, camera_position)
+	if traffic: traffic.set_night(session.clock.is_night())
+	if audio: audio.update_climate(session.clock, delta)
+	_update_spectator(delta)
+	_update_prompt()
+	if is_instance_valid(ui.hud) and not get_tree().paused:
+		if Input.is_action_just_pressed("pause"): ui.show_pause()
+		if Input.is_action_just_pressed("inventory"): ui.toggle_inventory()
+
+
+func _update_prompt() -> void:
+	if not is_instance_valid(ui.hud) or not controllers.has(local_id): return
+	var actor: SurvivorController = controllers[local_id]
+	ui.hud.prompt = ""
+	var best := 2.6
+	for id in session.items:
+		var item: Dictionary = session.items[id]
+		var distance := actor.global_position.distance_to(item["position"])
+		if distance < best:
+			best = distance
+			ui.hud.prompt = "E / PEGAR · %s ×%d" % [session.catalog[item["item_id"]]["name"], int(item["count"])]
+	if world.near_fire(actor.global_position): ui.hud.prompt += "\nFogueira: inventário permite preparar carne"
+
+
+func _on_player_command(player_id: String, action: String, payload: Dictionary) -> void:
+	if player_id != local_id: return
+	if network.role == "client":
+		network.send_event(action, payload)
+	else:
+		_execute_command(player_id, action, payload)
+
+
+func _on_network_event(event: String, data: Dictionary) -> void:
+	if network.role == "host":
+		var player_id := network.player_for_peer(multiplayer.get_remote_sender_id())
+		if player_id != "": _execute_command(player_id, event, data)
+	else:
+		_present_event(event, data)
+
+
+func _execute_command(player_id: String, action: String, payload: Dictionary) -> void:
+	if not controllers.has(player_id) or session.ended: return
+	var actor: SurvivorController = controllers[player_id]
+	match action:
+		"attack": _perform_attack(actor, payload)
+		"reload":
+			if session.begin_reload(player_id, str(payload.get("weapon", actor.equipped))):
+				actor.visual.action("reload")
+				_present_reliable_event("reload", {"player_id": player_id})
+		"interact": _interact(actor)
+		"heal": _heal(actor)
+		"consume":
+			var item := str(payload.get("item", ""))
+			if session.consume_item(player_id, item):
+				audio.play_at("heal", actor.global_position)
+		"cook":
+			if session.cook(player_id, world.near_fire(actor.global_position)): audio.play_at("heal", actor.global_position)
+		"drop":
+			var item := str(payload.get("item", ""))
+			var count := clampi(int(payload.get("count", 1)), 1, 99)
+			var pos := actor.global_position - actor.visual.global_basis.z * 1.2
+			pos.y = world.height_at(pos.x, pos.z)
+			var id := session.drop_item(player_id, item, count, pos)
+			if id != "": _create_pickup(id)
+		"ping":
+			ui.hud.notify("%s marcou uma posição." % session.players[player_id].display_name)
+
+
+func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
+	var weapon_id := str(payload.get("weapon", actor.equipped))
+	var weapon := session.attack(actor.player_id, weapon_id)
+	if weapon.is_empty(): return
+	actor.visual.action("shoot" if weapon["kind"] == "firearm" else "attack")
+	var origin := actor.global_position + Vector3.UP * 1.4
+	var direction := -actor.visual.global_basis.z
+	var requested: Variant = payload.get("direction", direction)
+	if requested is Vector3 and is_finite(requested.x) and is_finite(requested.y) and is_finite(requested.z) and requested.length_squared() > 0.1:
+		direction = requested.normalized()
+	var any_hit := false
+	if weapon["kind"] == "firearm":
+		var pellets := int(weapon.get("pellets", 1))
+		for i in pellets:
+			var shot := direction
+			if pellets > 1:
+				var right := direction.cross(Vector3.UP).normalized()
+				var up := right.cross(direction).normalized()
+				shot = (direction + right * _combat_rng.randf_range(-0.055, 0.055) + up * _combat_rng.randf_range(-0.055, 0.055)).normalized()
+			var mask := 1 | 4 | 8
+			if session.rules.get("friendly_fire", false): mask |= 2
+			var query := PhysicsRayQueryParameters3D.create(origin, origin + shot * float(weapon["range"]), mask)
+			query.exclude = [actor.get_rid()]
+			var hit := get_world_3d().direct_space_state.intersect_ray(query)
+			if not hit.is_empty(): any_hit = _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false) or any_hit
+		spawns.alert(actor.global_position, float(weapon["noise"]))
+		audio.play_at(weapon_id, actor.global_position)
+	else:
+		var shape := SphereShape3D.new()
+		shape.radius = 0.9
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = shape
+		query.transform = Transform3D(Basis.IDENTITY, origin + direction * float(weapon["range"]) * 0.65)
+		query.collision_mask = 4 | 8 | (2 if session.rules.get("friendly_fire", false) else 0)
+		query.exclude = [actor.get_rid()]
+		var hits := get_world_3d().direct_space_state.intersect_shape(query, 8)
+		for hit in hits:
+			any_hit = _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false) or any_hit
+		audio.play_at("melee", actor.global_position)
+	if weapon["kind"] == "firearm" and any_hit: session.score.statistics[actor.player_id]["hits"] += 1
+	_present_reliable_event("attack", {"player_id": actor.player_id, "weapon": weapon_id})
+
+
+func _damage_hit(target: Variant, actor: SurvivorController, damage: float, environmental: bool) -> bool:
+	if target is EnemyActor:
+		target.receive_damage(damage, actor.player_id, environmental)
+		return true
+	if target is AnimalActor:
+		target.kill(true)
+		return true
+	if target is SurvivorController and target != actor and session.rules.get("friendly_fire", false):
+		session.apply_damage(target.player_id, damage, "Fogo amigo")
+		return true
+	return false
+
+
+func _present_reliable_event(event: String, data: Dictionary) -> void:
+	if network.role == "host": network.send_event(event, data)
+
+
+func _present_event(event: String, data: Dictionary) -> void:
+	var id := str(data.get("player_id", ""))
+	if not controllers.has(id): return
+	var actor: SurvivorController = controllers[id]
+	if event == "attack":
+		var weapon := str(data.get("weapon", "knife"))
+		actor.visual.action("shoot" if session.weapons.get(weapon, {}).get("kind") == "firearm" else "attack")
+		audio.play_at(weapon, actor.global_position)
+	elif event == "reload": actor.visual.action("reload")
+
+
+func _interact(actor: SurvivorController) -> void:
+	var best := 2.6
+	var selected := ""
+	for id in session.items:
+		var distance := actor.global_position.distance_to(session.items[id]["position"])
+		if distance < best:
+			best = distance
+			selected = id
+	var item_type := ""
+	if selected != "": item_type = str(session.items[selected]["item_id"])
+	if selected != "" and session.collect_item(selected, actor.player_id):
+		if pickups.has(selected): pickups[selected].queue_free()
+		pickups.erase(selected)
+		actor.visual.action("interact")
+		if session.weapons.has(item_type): actor.equip(item_type)
+		audio.play_at("pickup", actor.global_position)
+
+
+func _heal(actor: SurvivorController) -> void:
+	var state: PlayerState = session.players[actor.player_id]
+	var choices := ["medkit", "bandage", "cooked_meat", "canned_food", "fruit", "water"]
+	if state.hp > 65: choices = ["cooked_meat", "canned_food", "fruit", "water", "bandage", "medkit"]
+	for item in choices:
+		if state.inventory.count_item(item) > 0 and session.consume_item(actor.player_id, item):
+			actor.visual.action("heal")
+			audio.play_at("heal", actor.global_position)
+			return
+	ui.hud.notify("Nenhum alimento ou medicamento disponível.")
+
+
+func _inventory_command(action: String, item_id: String, count: int) -> void:
+	var payload := {"item": item_id, "count": count}
+	if network.role == "client": network.send_event(action, payload)
+	else: _execute_command(local_id, action, payload)
+	ui.close_inventory()
+	ui.toggle_inventory()
+
+
+func _create_session_item(item: String, count: int, pos: Vector3) -> void:
+	var id := session.spawn_item(item, count, pos)
+	if id != "": _create_pickup(id)
+
+
+func _create_pickup(id: String) -> void:
+	if pickups.has(id) or not session.items.has(id): return
+	var data: Dictionary = session.items[id]
+	var pickup := WorldPickup.new()
+	pickup.position = data["position"]
+	add_child(pickup)
+	pickup.setup(id, str(data["item_id"]), int(data["count"]), session.catalog[data["item_id"]]["name"])
+	pickups[id] = pickup
+
+
+func _create_hazard(pos: Vector3, _radius: float, remaining: float) -> void:
+	var visual: Node3D = load("res://scripts/world/hazard_visual.gd").new()
+	visual.position = pos + Vector3.UP * 0.08
+	visual.remaining = remaining
+	add_child(visual)
+
+
+func _on_player_died(player_id: String, cause: String) -> void:
+	var actor: SurvivorController = controllers[player_id]
+	for id in session.items:
+		if session.items[id]["position"] == Vector3.ZERO:
+			session.items[id]["position"] = actor.global_position
+			_create_pickup(id)
+	actor.visual.action("death")
+	audio.play_at("death", actor.global_position)
+	if player_id == local_id:
+		ui.hud.notify("Você caiu: %s" % cause)
+		if session.players[player_id].state == "eliminated": _enable_spectator()
+
+
+func _on_respawn(player_id: String) -> void:
+	if not controllers.has(player_id): return
+	var actor: SurvivorController = controllers[player_id]
+	var near := actor.global_position
+	for id in controllers:
+		if id != player_id and session.players[id].state == "alive": near = controllers[id].global_position
+	actor.global_position = world.safe_position(near, 8.0, 18.0)
+	actor.visual.visible = true
+	actor.visual.model.rotation.z = 0
+	if player_id == local_id and actor.camera:
+		actor.camera.current = true
+		ui.hud.notify("Você retornou. Proteção por 3 s; atacar a cancela.")
+
+
+func _enable_spectator() -> void:
+	if _spectator: return
+	_spectator = Camera3D.new()
+	add_child(_spectator)
+	_spectator.current = true
+
+
+func _update_spectator(delta: float) -> void:
+	if not _spectator or not session.players.has(local_id): return
+	if session.players[local_id].state != "eliminated": return
+	for id in controllers:
+		if id != local_id and session.players[id].state != "eliminated":
+			var target: Vector3 = controllers[id].global_position
+			_spectator.position = _spectator.position.lerp(target + Vector3(4, 3, 4), 1.0 - exp(-5.0 * delta))
+			_spectator.look_at(target + Vector3.UP)
+			return
+
+
+func _on_finished(summary: Dictionary) -> void:
+	history.append_result(summary)
+	if network.role == "host": network.publish_result(summary)
+	DisplayServer.screen_set_keep_on(false)
+	ui.show_results(summary, history.best(str(summary.get("mode", "")), str(summary.get("difficulty", ""))))
+	print("MATCH_FINISHED ", summary.get("match_id"), " score=", summary.get("team_score"), " status=", summary.get("status"))
+
+
+func _on_network_result(summary: Dictionary) -> void:
+	if session and not session.ended:
+		session.ended = true
+		session.summary = summary.duplicate(true)
+	history.append_result(summary)
+	ui.show_results(summary, history.best(str(summary.get("mode", "")), str(summary.get("difficulty", ""))))
+
+
+func _make_snapshot() -> Dictionary:
+	var players_data: Array = []
+	for id in controllers:
+		var controller: SurvivorController = controllers[id]
+		players_data.append({"id": id, "state": session.players[id].serialize(), "position": [controller.global_position.x, controller.global_position.y, controller.global_position.z], "yaw": controller.visual.rotation.y, "speed": Vector2(controller.velocity.x, controller.velocity.z).length() / 5.5, "aiming": controller.aiming, "equipped": controller.equipped})
+	var item_data: Array = []
+	for id in session.items:
+		var item: Dictionary = session.items[id].duplicate(true)
+		item["position"] = [item["position"].x, item["position"].y, item["position"].z]
+		item["instance_id"] = id
+		item_data.append(item)
+	var actors := spawns.snapshots()
+	var snapshot := {"players": players_data, "clock": session.clock.snapshot(), "score": session.score.serialize(), "enemies": actors["enemies"], "animals": actors["animals"], "vehicles": traffic.snapshots()}
+	var signature := JSON.stringify(item_data, "", true).sha256_text()
+	if signature != _last_items_signature:
+		_last_items_signature = signature
+		snapshot["items"] = item_data
+	return snapshot
+
+
+func _apply_snapshot(snapshot: Dictionary) -> void:
+	if session == null or network.role != "client": return
+	_host_lost_msec = 0
+	session.clock.restore(snapshot.get("clock", {}))
+	var score_data: Dictionary = snapshot.get("score", {})
+	session.score.monster_points = int(score_data.get("monster_points", 0))
+	session.score.active_seconds = float(score_data.get("active_seconds", 0))
+	session.score.statistics = score_data.get("statistics", {}).duplicate(true)
+	for data in snapshot.get("players", []):
+		var id := str(data.get("id", ""))
+		if not controllers.has(id) or not session.players.has(id): continue
+		_restore_player(session.players[id], data.get("state", {}))
+		var equipped_id := str(data.get("equipped", "knife"))
+		if controllers[id].equipped != equipped_id: controllers[id].equip(equipped_id)
+		controllers[id].apply_snapshot(data)
+	_sync_enemies(snapshot.get("enemies", []))
+	_sync_animals(snapshot.get("animals", []))
+	_sync_vehicles(snapshot.get("vehicles", []))
+	if snapshot.has("items"): _sync_items(snapshot.get("items", []))
+
+
+func _restore_player(player: PlayerState, data: Dictionary) -> void:
+	for key in ["hp", "lives", "stamina", "hunger", "state", "respawn_left", "invulnerable_left", "connected", "abandoned", "deaths", "damage_received", "supplies_used", "last_death_cause"]:
+		if data.has(key): player.set(key, data[key])
+	if data.has("inventory"): player.inventory.restore(data["inventory"], session.catalog)
+
+
+func _sync_enemies(list: Array) -> void:
+	var present: Dictionary = {}
+	for data in list:
+		var id := str(data.get("id", ""))
+		if id == "": continue
+		present[id] = true
+		if not spawns.enemies.has(id):
+			var p: Array = data.get("position", [0, 0, 0])
+			var enemy := spawns.spawn_enemy_at(str(data.get("type", "zombie")), Vector3(p[0], p[1], p[2]), id)
+			enemy.is_authority = false
+		spawns.enemies[id].apply_snapshot(data)
+	for id in spawns.enemies.keys():
+		if not present.has(id):
+			spawns.enemies[id].queue_free()
+			spawns.enemies.erase(id)
+
+
+func _sync_animals(list: Array) -> void:
+	var present: Dictionary = {}
+	for data in list:
+		var id := str(data.get("id", ""))
+		present[id] = true
+		if not spawns.animals.has(id):
+			var animal := AnimalActor.new()
+			spawns.add_child(animal)
+			animal.setup(id, str(data.get("species", "deer")), _last_seed)
+			animal.is_authority = false
+			spawns.animals[id] = animal
+		spawns.animals[id].apply_snapshot(data)
+	for id in spawns.animals.keys():
+		if not present.has(id):
+			spawns.animals[id].queue_free()
+			spawns.animals.erase(id)
+
+
+func _sync_vehicles(list: Array) -> void:
+	var present: Dictionary = {}
+	for data in list:
+		var id := str(data.get("id", ""))
+		present[id] = true
+		if not traffic.vehicles.has(id):
+			var car := VehicleActor.new()
+			traffic.add_child(car)
+			car.setup(id, int(data.get("direction", 1)), int(data.get("variant", 0)), _last_seed)
+			car.is_authority = false
+			traffic.vehicles[id] = car
+		var p: Array = data.get("position", [0, 0, 0])
+		traffic.vehicles[id].position = traffic.vehicles[id].position.lerp(Vector3(p[0], p[1], p[2]), 0.45)
+	for id in traffic.vehicles.keys():
+		if not present.has(id):
+			traffic.vehicles[id].queue_free()
+			traffic.vehicles.erase(id)
+
+
+func _sync_items(list: Array) -> void:
+	var present: Dictionary = {}
+	for data in list:
+		var id := str(data.get("instance_id", ""))
+		present[id] = true
+		var p: Array = data.get("position", [0, 0, 0])
+		session.items[id] = {"item_id": data.get("item_id", ""), "count": int(data.get("count", 0)), "position": Vector3(p[0], p[1], p[2])}
+		if not pickups.has(id): _create_pickup(id)
+	for id in session.items.keys():
+		if not present.has(id):
+			session.items.erase(id)
+			if pickups.has(id): pickups[id].queue_free()
+			pickups.erase(id)
+
+
+func _on_network_input(peer_id: int, packet: Dictionary) -> void:
+	var id := network.player_for_peer(peer_id)
+	if controllers.has(id): controllers[id].set_remote_input(packet)
+
+
+func _on_peer_lost(player_id: String) -> void:
+	if session and session.players.has(player_id):
+		session.players[player_id].connected = false
+		_disconnected[player_id] = session.clock.elapsed
+		if is_instance_valid(ui.hud): ui.hud.notify("Parceiro desconectado; estado preservado por 45 s.")
+
+
+func _on_peer_reconnected(_peer_id: int, player_id: String) -> void:
+	if session and session.players.has(player_id):
+		session.players[player_id].connected = true
+		_disconnected.erase(player_id)
+		_last_items_signature = ""
+		network.broadcast_snapshot(_make_snapshot())
+
+
+func _check_disconnected() -> void:
+	for id in _disconnected:
+		if session.clock.elapsed - float(_disconnected[id]) >= MatchRules.RECONNECT_GRACE_SECONDS:
+			session.players[id].abandoned = true
+	if session.players.values().all(func(player: PlayerState): return player.abandoned or not player.connected):
+		session.finish("Todos os participantes saíram", false)
+
+
+func _restart() -> void:
+	if network.role == "client": return
+	if network.role == "host":
+		network.match_active = false
+		if not network.start_match(_new_seed(), _last_rules): _return_to_menu()
+	else:
+		_start_match(_new_seed(), _last_rules, _participants)
+
+
+func _return_to_menu() -> void:
+	get_tree().paused = false
+	if session and session.started and not session.ended: session.finish("Partida abandonada", false)
+	network.close()
+	_clear_match()
+	DisplayServer.screen_set_keep_on(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	ui.show_menu()
+
+
+func _clear_match() -> void:
+	if _spectator:
+		_spectator.queue_free()
+		_spectator = null
+	for child in get_children():
+		if child is ForestWorld or child is EnvironmentDirector or child is SpawnDirector or child is TrafficDirector or child is SurvivorController or child is WorldPickup:
+			child.queue_free()
+	controllers.clear()
+	pickups.clear()
+	world = null
+	environment = null
+	spawns = null
+	traffic = null
+	_disconnected.clear()
+
+
+func _change_setting(key: String, value: Variant) -> void:
+	settings.set_value(key, value)
+	settings.values = settings.values
+	ui.settings = settings.values
+	settings.apply()
+	InputBindings.configure(settings.values.get("key_bindings", {}))
+	if environment:
+		environment.reduce_flashes = settings.values["reduce_flashes"]
+	if is_instance_valid(ui.touch):
+		ui.touch.opacity = settings.values["touch_opacity"]
+		ui.touch.control_scale = settings.values["touch_size"]
+		ui.touch.left_handed = settings.values["left_handed"]
+		ui.touch.custom_layout = settings.values["touch_layout"].duplicate(true)
+		ui.touch.queue_redraw()
+	for controller in controllers.values():
+		controller.sensitivity = settings.values["mouse_sensitivity"]
+		controller.fov = settings.values["fov"]
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit_clean.call_deferred()
+		return
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session and session.started and network.role == "offline" and "--qa-play" not in OS.get_cmdline_user_args():
+		get_tree().paused = true
+		if is_instance_valid(ui): ui.show_pause()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and network.role == "client" and network.peer == null and network.has_meta("last_address"):
+		network.join_game(network.get_meta("last_address"), settings.values["profile_name"], "female", network.reconnect_token)
+
+
+func _quit_clean() -> void:
+	if audio: audio.stop_all()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().quit()
+
+
+func _read_qa_args() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture="): _capture_path = arg.trim_prefix("--capture=")
+	if "--qa-play" not in OS.get_cmdline_user_args() and _capture_path == "": return
+	var rules := MatchRules.defaults()
+	rules["ranked"] = false
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--qa-hour="): rules["start_hour"] = float(arg.trim_prefix("--qa-hour="))
+		if arg.begins_with("--qa-weather="): rules["season"] = "winter" if arg.contains("snow") else "summer"
+	_start_match(7419, rules, [{"id": "host", "name": "QA", "character": "female", "connected": true}])
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--qa-weather="): session.clock.force_weather_for_qa(arg.trim_prefix("--qa-weather="))
+	if "--qa-no-fog" in OS.get_cmdline_user_args(): environment.environment.fog_enabled = false
+	if _capture_path != "": _capture.call_deferred()
+
+
+func _capture() -> void:
+	for i in 50: await get_tree().process_frame
+	if "--clean" in OS.get_cmdline_user_args() and is_instance_valid(ui.root): ui.root.hide()
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	var result := image.save_png(_capture_path)
+	print("GAME_CAPTURE ", _capture_path, " result=", result, " size=", image.get_size())
+	if is_instance_valid(ui) and is_instance_valid(ui.root):
+		print("UI_DEBUG root=", ui.root.size, " hud=", ui.hud.size if is_instance_valid(ui.hud) else Vector2.ZERO)
+		if is_instance_valid(ui.hud):
+			var score_label: Label = ui.hud.get("_score")
+			print("UI_DEBUG score pos=", score_label.position, " global=", score_label.global_position, " anchors=", score_label.anchor_left, ",", score_label.anchor_right)
+	_quit_clean()
