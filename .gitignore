@@ -1,0 +1,34 @@
+# Godot
+.godot/
+.import/
+export/
+android/
+*.tmp
+
+# Local workspaces and generated output
+.work/
+dist/
+build/
+reports/
+captures/
+
+# Credentials and signing material
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.key
+*.pem
+export_credentials.cfg
+secrets/
+*.secret
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/
+.idea/
+
+# Logs
+*.log
