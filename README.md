@@ -101,7 +101,7 @@ A assinatura exige `NDF_KEYSTORE`, `NDF_KEYSTORE_PASSWORD`, `NDF_KEY_ALIAS` e `N
 ## Testes e arquitetura
 
 - `tests/domain_qa.gd`: 59 verificações de regras, score, inventário, relógio e persistência.
-- `tests/integration_qa.gd`: 27 verificações na cena real, combate, veículos, tutorial, inventário, pausa, HUD e multitouch.
+- `tests/integration_qa.gd`: 32 verificações na cena real, combate, veículos, tutorial, inventário, pausa, lobby, HUD e multitouch com escala.
 - `tests/network_protocol_qa.gd`: fragmentação, perda, duplicidade, reordenação e entradas inválidas.
 - `tests/network_qa.gd`: dois processos completos, host/cliente, reconexão, resultado e ACK.
 

@@ -38,12 +38,15 @@ Os três arquivos foram baixados novamente da release em `.work/release-download
 ## Evidências de testes
 
 - Domínio: 59 checks.
-- Integração da cena real: 27 checks após incluir tutorial, menus, inventário, pausa e retomada.
+- Integração da cena real: 32 checks após incluir tutorial, menus, inventário rolável/legível, pausa, lobby ativo, retomada, touch com escala e ações de UI.
 - Protocolo de rede: 10 checks.
 - LAN Windows em dois processos: host e cliente exit 0, incluindo entrada, snapshots, reconexão, resultado e ACK.
 - Validação de projeto/assets/segredos: 782 validações na suíte da release inicial, zero falhas.
 - Setup oficial: instalação, execução, comparação do EXE com o ZIP e desinstalação em pasta isolada aprovados.
 - Benchmark Windows real de 60 s: 2.795 frames, 46,58 FPS médios, p95 25,58 ms, p99 41,60 ms, memória estática aproximada de 99,9 MB em Intel HD 530/ANGLE.
+- Soak headless real: 2.700,028 s e dez sessões; amostras e limpeza em `reports/soak-45min.json`.
+- Android 16 x86_64 emulado: instalação/atualização, tutorial, landscape, mundo 3D, analógicos, inventário, pausa e configurações; memória e limites em `reports/android-qa.json`.
+- Windows host ↔ Android emulado: lobby, partida com dois atores e movimento autoritativo do input Android confirmados.
 - Portal: 70/70 testes, build e dry-run. Produção com páginas 200, três APIs e redirects oficiais, metadados exatos e área privada 401.
 
 A compilação não é apresentada como prova de funcionalidade. Detalhes e estados parciais estão em `QA_MATRIX.md` e `PERFORMANCE.md`.
