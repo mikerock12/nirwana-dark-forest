@@ -35,6 +35,13 @@
 - Android SDK tem plataformas 35/36, build-tools 34/35/36, NDK 27.0.12077973, emulator/platform-tools. Nenhum dispositivo ADB conectado no inventário; AVDs existentes foram listados.
 - Templates Godot não estavam no diretório padrão no início da auditoria.
 
+## Execução isolada de NDE
+
+- Cópia em `.work/origin-run/nde`, sem `.godot` da origem.
+- O comando documentado `godot --headless --path ... --script res://tests/headless_qa.gd` falhou em 4.7.2: `ContentDB` não foi resolvido no runner após importação.
+- A cena `res://tests/qa.tscn` executou 35 verificações sem falhas: conteúdo, dano, vida verde e instanciação de 26 inimigos/20 chefes. Ao sair, o log registrou duas instâncias ObjectDB e um recurso ainda em uso.
+- O boot com `--solo --quit-after 40` terminou sem erro de script.
+
 ## Limites desta baseline
 
-A inspeção de código e capturas não equivale a playtest completo das origens. Resultados de execução isolada e hashes detalhados serão anexados aos relatórios de QA quando produzidos. Nenhum PASS de funcionalidade do produto unificado é inferido desta baseline.
+A inspeção de código e capturas não equivale a playtest completo das origens. O teste de NDE não prova LAN, gameplay 3D nem compatibilidade da release. Nenhum PASS de funcionalidade do produto unificado é inferido desta baseline.

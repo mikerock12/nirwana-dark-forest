@@ -1,0 +1,19 @@
+{
+  "knife": {"name": "Faca", "stack": 1, "type": "weapon"},
+  "machete": {"name": "Facão pesado", "stack": 1, "type": "weapon"},
+  "pistol": {"name": "Pistola", "stack": 1, "type": "weapon"},
+  "shotgun": {"name": "Espingarda", "stack": 1, "type": "weapon"},
+  "rifle": {"name": "Carabina", "stack": 1, "type": "weapon"},
+  "ammo_9mm": {"name": "Munição 9 mm", "stack": 60, "type": "ammo"},
+  "ammo_shell": {"name": "Cartuchos", "stack": 24, "type": "ammo"},
+  "ammo_rifle": {"name": "Munição de rifle", "stack": 25, "type": "ammo"},
+  "water": {"name": "Água potável", "stack": 5, "type": "consumable", "hunger": 10, "hp": 5},
+  "canned_food": {"name": "Conserva", "stack": 5, "type": "consumable", "hunger": 35, "hp": 10},
+  "fruit": {"name": "Frutas", "stack": 8, "type": "consumable", "hunger": 18, "hp": 5},
+  "raw_meat": {"name": "Carne crua", "stack": 5, "type": "cookable", "hunger": 0, "hp": 0},
+  "cooked_meat": {"name": "Carne cozida", "stack": 5, "type": "consumable", "hunger": 50, "hp": 25},
+  "bandage": {"name": "Bandagem", "stack": 5, "type": "consumable", "hunger": 0, "hp": 30},
+  "medkit": {"name": "Kit médico", "stack": 2, "type": "consumable", "hunger": 0, "hp": 70},
+  "battery": {"name": "Pilha", "stack": 6, "type": "utility"},
+  "wood": {"name": "Madeira seca", "stack": 10, "type": "material"}
+}
