@@ -7,10 +7,10 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 | M01 | PASS | `docs/audit/BASELINE.md`, inventários SHA-256 de DEG/NDE e execução isolada NDE |
 | M02 | PASS | ZIPs locais com CRC; originais somente leitura; verificação externa adicional no backup final |
 | M03 | PASS | `MERGE_MATRIX.md` e `INTEGRATION_LOG.md`; serviços centrais únicos |
-| M04 | PARCIAL | Import/boot locais; build e execução de cópia limpa ficam no gate de release |
+| M04 | PASS | Import/boot locais e suíte; release oficial executada e instalador testado em pasta isolada |
 | M05 | PASS | Manifesto de 54 assets com origem/hash/licença; rigs/animações importados |
-| B01 | PARCIAL | Partida/capturas locais; executável exportado/instalador têm gate próprio |
-| B02 | PENDENTE | APK/instalação/landscape/touch em emulador ou aparelho; físico separado |
+| B01 | PASS | Windows portátil e Setup oficiais executados; hash do EXE instalado igual ao ZIP; desinstalação limpa |
+| B02 | PARCIAL | APK x86_64 de QA instalado e landscape/menu/tutorial verificados em AVD; partida touch e ARM64 físico separados |
 | B03 | PARCIAL | JSON atômico/corrupção testados; atualização instalada requer pacote |
 | P01 | PARCIAL | Rigs, câmera, movimento e ações reais; playtest físico completo não declarado |
 | P02 | PASS | Domínio: 3→2→1→0, duas ressuscitações, fim único |
@@ -44,7 +44,7 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 ## Evidências automatizadas atuais
 
 - Domínio: 59 checks, zero falhas.
-- Integração: 22 checks após ampliar tráfego para os três tipos de vítima.
+- Integração: 27 checks, incluindo tráfego, substituição adiada de menus, tutorial, inventário, pausa e retomada.
 - Protocolo: 10 checks, zero falhas.
 - LAN: dois processos exit 0; input, snapshot, reconexão, match_id, ACK e persistência única.
 
