@@ -30,6 +30,7 @@ var _last_items_signature := ""
 
 
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	InputBindings.configure()
 	settings = SettingsStore.new()
 	add_child(settings)
@@ -85,7 +86,7 @@ func _connect_ui() -> void:
 		print("HISTORY_EXPORT ", ProjectSettings.globalize_path(path), " result=", result)
 	)
 	ui.clear_history_requested.connect(func(): history.clear())
-	ui.exit_requested.connect(func(): get_tree().quit())
+	ui.exit_requested.connect(_quit_clean)
 
 
 func _connect_network() -> void:
@@ -672,11 +673,21 @@ func _change_setting(key: String, value: Variant) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit_clean.call_deferred()
+		return
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session and session.started and network.role == "offline" and "--qa-play" not in OS.get_cmdline_user_args():
 		get_tree().paused = true
 		if is_instance_valid(ui): ui.show_pause()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and network.role == "client" and network.peer == null and network.has_meta("last_address"):
 		network.join_game(network.get_meta("last_address"), settings.values["profile_name"], "female", network.reconnect_token)
+
+
+func _quit_clean() -> void:
+	if audio: audio.stop_all()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().quit()
 
 
 func _read_qa_args() -> void:
@@ -707,4 +718,4 @@ func _capture() -> void:
 		if is_instance_valid(ui.hud):
 			var score_label: Label = ui.hud.get("_score")
 			print("UI_DEBUG score pos=", score_label.position, " global=", score_label.global_position, " anchors=", score_label.anchor_left, ",", score_label.anchor_right)
-	get_tree().quit(result)
+	_quit_clean()
