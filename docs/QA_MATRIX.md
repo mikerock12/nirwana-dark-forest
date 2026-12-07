@@ -8,7 +8,7 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 | M02 | PASS | ZIPs locais com CRC; originais somente leitura; verificação externa adicional no backup final |
 | M03 | PASS | `MERGE_MATRIX.md` e `INTEGRATION_LOG.md`; serviços centrais únicos |
 | M04 | PARCIAL | Import/boot locais; build e execução de cópia limpa ficam no gate de release |
-| M05 | PASS | Manifesto de 56 assets com origem/hash/licença; rigs/animações importados |
+| M05 | PASS | Manifesto de 54 assets com origem/hash/licença; rigs/animações importados |
 | B01 | PARCIAL | Partida/capturas locais; executável exportado/instalador têm gate próprio |
 | B02 | PENDENTE | APK/instalação/landscape/touch em emulador ou aparelho; físico separado |
 | B03 | PARCIAL | JSON atômico/corrupção testados; atualização instalada requer pacote |

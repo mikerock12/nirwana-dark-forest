@@ -11,7 +11,10 @@ function Invoke-Test([string]$Name, [string[]]$Arguments) {
     $log = Join-Path $reports "$Name.log"
     $code = Invoke-Godot -Godot $godot -Arguments $Arguments -Log $log
     $content = Get-Content $log -Raw
-    if ($code -ne 0 -or $content -match "SCRIPT ERROR|ERROR:") { throw "$Name failed (exit $code). See $log" }
+    if ($code -ne 0 -or $content -match "SCRIPT ERROR|ERROR:") {
+        Write-Host $content
+        throw "$Name failed (exit $code). See $log"
+    }
     Write-Host "$Name passed"
 }
 
@@ -33,7 +36,11 @@ if (-not $SkipNetwork) {
     $hostProcess.WaitForExit()
     $hostText = (Get-Content $hostLog -Raw) + (Get-Content "$hostLog.err" -Raw)
     $clientText = (Get-Content $clientLog -Raw) + (Get-Content "$clientLog.err" -Raw)
-    if ($hostProcess.ExitCode -ne 0 -or $clientProcess.ExitCode -ne 0 -or $hostText -match "SCRIPT ERROR|ERROR:" -or $clientText -match "SCRIPT ERROR|ERROR:") { throw "Network test failed. See $work" }
+    if ($hostProcess.ExitCode -ne 0 -or $clientProcess.ExitCode -ne 0 -or $hostText -match "SCRIPT ERROR|ERROR:" -or $clientText -match "SCRIPT ERROR|ERROR:") {
+        Write-Host $hostText
+        Write-Host $clientText
+        throw "Network test failed. See $work"
+    }
     Write-Host "network passed"
 }
 python (Join-Path $PSScriptRoot "validate_project.py")
