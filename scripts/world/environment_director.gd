@@ -37,17 +37,31 @@ func build(target_world: ForestWorld, profile: String, flashes_reduced: bool) ->
 	environment.fog_height = 0.0
 	environment.fog_height_density = 0.0
 	sun = DirectionalLight3D.new()
-	sun.shadow_enabled = quality != "low"
-	sun.directional_shadow_max_distance = 150.0 if quality == "high" else 75.0
+	_setup_shadows(sun)
 	add_child(sun)
 	moon_light = DirectionalLight3D.new()
 	moon_light.light_color = Color("9ebee5")
+	_setup_shadows(moon_light)
 	add_child(moon_light)
 	_build_moon()
 	rain = _particles(true)
 	snow = _particles(false)
 	add_child(rain)
 	add_child(snow)
+
+
+## Crisp, close shadows: most of the shadow map is spent on the first metres around the camera, where
+## characters, cars and props stand. Low quality keeps the blob contact shadows only.
+func _setup_shadows(light: DirectionalLight3D) -> void:
+	light.shadow_enabled = quality != "low"
+	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality == "high" else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	light.directional_shadow_max_distance = 90.0 if quality == "high" else 55.0
+	light.directional_shadow_split_1 = 0.12 if quality == "high" else 0.22
+	light.directional_shadow_blend_splits = true
+	light.shadow_bias = 0.04
+	light.shadow_normal_bias = 1.2
+	light.shadow_blur = 0.8
+	light.shadow_opacity = 0.92
 
 
 func _build_moon() -> void:
@@ -119,16 +133,18 @@ func update_from_clock(clock: WorldClock, delta: float, camera_position: Vector3
 	environment.fog_density = lerpf(environment.fog_density, fog_target, blend * delta * 2.0)
 	environment.fog_light_color = Color("839da2").lerp(Color("101c2a"), 1.0 - day)
 	environment.ambient_light_color = Color("c4d1c6").lerp(Color("597393"), 1.0 - day)
-	environment.ambient_light_energy = lerpf(0.22, 0.55, day) * (1.0 - cloud * 0.25)
+	environment.ambient_light_energy = lerpf(0.32, 0.42, day) * (1.0 - cloud * 0.25)
 	sky_material.set_shader_parameter("daylight", day)
 	sky_material.set_shader_parameter("storm", cloud)
 	var angle := (clock.hours / 24.0) * TAU - PI * 0.5
-	sun.rotation = Vector3(angle, -0.35, 0.0)
+	# A DirectionalLight shines along its -Z: a negative pitch points it down (noon = -PI/2).
+	sun.rotation = Vector3(-angle, -0.35, 0.0)
 	sun.light_color = Color("ffd09a").lerp(Color("fff4d6"), day)
-	sun.light_energy = day * 0.95 * (1.0 - cloud * 0.55)
+	sun.light_energy = day * 0.82 * (1.0 - cloud * 0.55)
 	sun.visible = day > 0.01
-	moon_light.rotation = Vector3(angle + PI, 0.2, 0.0)
-	moon_light.light_energy = (1.0 - day) * 0.23 * (1.0 - cloud * 0.45)
+	moon_light.rotation = Vector3(-(angle + PI), 0.2, 0.0)
+	moon_light.light_energy = (1.0 - day) * 0.42 * (1.0 - cloud * 0.45)
+	moon_light.visible = day < 0.99
 	var orbit := Basis(Vector3.UP, -0.4) * Vector3(cos(angle + PI) * 240.0, sin(angle + PI) * 240.0, -120.0)
 	moon.position = camera_position + orbit
 	moon.visible = day < 0.85

@@ -31,7 +31,9 @@ var touch_buttons: Dictionary = {}
 var touch_sensitivity := 1.0
 var touch_mode := false
 var aim_assist := true
-const WEAPON_ORDER := ["knife", "machete", "pistol", "shotgun", "rifle"]
+const WEAPON_ORDER := ["knife", "machete", "bat", "axe", "pistol", "revolver", "smg", "shotgun", "rifle", "hunting_rifle"]
+## Number keys / slots pick the best owned weapon of each group; pressing again cycles inside it.
+const SLOT_GROUPS := [["axe", "machete", "bat", "knife"], ["smg", "revolver", "pistol"], ["shotgun"], ["hunting_rifle", "rifle"]]
 const TOUCH_YAW_PER_PIXEL := 0.0062
 const TOUCH_PITCH_PER_PIXEL := 0.0046
 var yaw := 0.0
@@ -41,6 +43,7 @@ var dodge_cooldown := 0.0
 var crouched := false
 var aiming := false
 var _just_remote: Array = []
+var _auto_next_msec := 0
 var _last_input: Dictionary = {"move": Vector2.ZERO, "held": {}, "just": []}
 
 
@@ -112,6 +115,7 @@ func _physics_process(delta: float) -> void:
 	if not is_authority and not is_local:
 		if has_network_target:
 			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
+		visual.locomotion(aiming, delta)
 		return
 	if state.state != "alive" or not state.connected:
 		velocity = Vector3.ZERO
@@ -159,7 +163,7 @@ func _physics_process(delta: float) -> void:
 		visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 1.0 - exp(-12.0 * delta))
 	elif aiming:
 		visual.rotation.y = lerp_angle(visual.rotation.y, yaw, 1.0 - exp(-12.0 * delta))
-	visual.locomotion(direction.length() * (1.0 if sprinting else 0.5), aiming, delta)
+	visual.locomotion(aiming, delta)
 	visual.scale.y = move_toward(visual.scale.y, 0.68 if crouched else 1.0, delta * 5.0)
 	_handle_commands(input)
 	moved.emit(player_id, global_position, visual.rotation.y, direction.length())
@@ -189,9 +193,14 @@ func _read_input(delta: float) -> Dictionary:
 
 
 func _handle_commands(input: Dictionary) -> void:
-	for action in input["just"]:
+	var actions: Array = input["just"].duplicate()
+	# Automatic weapons keep firing while the trigger is held, paced by the weapon cooldown.
+	if "attack" not in actions and bool(input["held"].get("attack", false)) and _weapon_info().get("automatic", false) and Time.get_ticks_msec() >= _auto_next_msec:
+		actions.append("attack")
+	for action in actions:
 		match action:
 			"attack":
+				_auto_next_msec = Time.get_ticks_msec() + int(float(_weapon_info().get("cooldown", 0.3)) * 1000.0)
 				var origin := global_position + Vector3.UP * 1.45
 				var direction := -global_basis.z
 				if camera:
@@ -207,16 +216,35 @@ func _handle_commands(input: Dictionary) -> void:
 			"flashlight":
 				flashlight.visible = not flashlight.visible
 				command.emit(player_id, "flashlight_toggled", {})
-			"slot_1": equip("knife")
-			"slot_2": equip("pistol")
-			"slot_3": equip("shotgun")
-			"slot_4": equip("rifle")
+			"slot_1": _equip_slot(0)
+			"slot_2": _equip_slot(1)
+			"slot_3": _equip_slot(2)
+			"slot_4": _equip_slot(3)
 			"weapon_next":
 				var previous := equipped
 				equip(next_weapon())
 				if equipped != previous: command.emit(player_id, "weapon_switched", {})
 			"ping": command.emit(player_id, "ping", {"position": global_position})
 			"heal": command.emit(player_id, "heal", {})
+
+
+func _weapon_info() -> Dictionary:
+	if session == null: return {}
+	return session.weapons.get(equipped, {})
+
+
+func _equip_slot(index: int) -> void:
+	var group: Array = SLOT_GROUPS[index]
+	var owned: Array = group
+	if session and session.players.has(player_id):
+		var inventory: InventoryModel = session.players[player_id].inventory
+		owned = group.filter(func(id: String): return inventory.count_item(id) > 0)
+	if owned.is_empty(): return
+	var at := owned.find(equipped)
+	var choice: String = owned[0] if at < 0 else owned[(at + 1) % owned.size()]
+	if choice != equipped:
+		equip(choice)
+		command.emit(player_id, "weapon_switched", {})
 
 
 func next_weapon() -> String:
@@ -270,8 +298,7 @@ func apply_snapshot(data: Dictionary) -> void:
 		network_target = Vector3(float(p[0]), float(p[1]), float(p[2]))
 		has_network_target = true
 	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
-	var speed := float(data.get("speed", 0.0))
-	visual.locomotion(speed, bool(data.get("aiming", false)), 1.0 / 60.0)
+	aiming = bool(data.get("aiming", false))
 
 
 func input_packet() -> Dictionary:

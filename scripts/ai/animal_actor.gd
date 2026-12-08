@@ -41,6 +41,7 @@ func _physics_process(delta: float) -> void:
 	if not is_authority:
 		if has_network_target:
 			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
+		visual.locomotion(false, delta)
 		return
 	_age += delta
 	if _dead:
@@ -63,7 +64,8 @@ func _physics_process(delta: float) -> void:
 			if _rng.randf() < 0.35: _direction = Vector3.ZERO
 	var speed := 0.0
 	if _flee > 0.0:
-		speed = 5.0 if species == "rabbit" else 4.2
+		# Flee speeds keep the gallop cadence plausible for each species (see CharacterVisual.STRIDE).
+		speed = {"rabbit": 4.4, "deer": 3.4, "boar": 2.9}.get(species, 3.2)
 	elif _direction.length_squared() > 0.0:
 		speed = 0.7
 	velocity.x = _direction.x * speed
@@ -73,7 +75,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	if _direction.length_squared() > 0.01:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-_direction.x, -_direction.z), 1.0 - exp(-8.0 * delta))
-	visual.locomotion(1.0 if _flee > 0.0 else speed, false, delta)
+	visual.locomotion(false, delta)
 
 
 func alert(position: Vector3, radius: float) -> void:
@@ -102,7 +104,7 @@ func apply_snapshot(data: Dictionary) -> void:
 		has_network_target = true
 	state = str(data.get("state", state))
 	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
-	visual.locomotion(0.5 if state != "idle" else 0.0, false, 1.0 / 60.0)
+	if state == "dead" and not visual.dead: visual.action("death")
 
 
 func snapshot() -> Dictionary:

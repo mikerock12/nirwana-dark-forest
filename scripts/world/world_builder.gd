@@ -12,6 +12,7 @@ var noise := FastNoiseLite.new()
 var ground_material: StandardMaterial3D
 var tree_material: StandardMaterial3D
 var grass_material: StandardMaterial3D
+var clutter: GroundClutter
 var shelters: Array[AABB] = []
 var fire_positions: Array[Vector3] = []
 var fire_lights: Array[OmniLight3D] = []
@@ -43,6 +44,11 @@ func build(seed_value: int, quality: String = "medium") -> void:
 	_build_undergrowth()
 	_build_cabins()
 	_build_ruins()
+	clutter = GroundClutter.new()
+	clutter.name = "GroundClutter"
+	add_child(clutter)
+	clutter.setup(self, quality)
+	clutter.set_season(_season, _snow_cover)
 	safe_spawn.y = height_at(safe_spawn.x, safe_spawn.z) + 0.1
 
 
@@ -54,7 +60,8 @@ func height_at(x: float, z: float) -> float:
 	var river_left := absf(x - (-175.0 + sin(z * 0.012) * 10.0))
 	var river_right := absf(x - (175.0 + sin(z * 0.011) * 10.0))
 	var river := 1.0 - smoothstep(5.0, 15.0, minf(river_left, river_right))
-	var land := hills * road_flat + cliffs
+	# Under the asphalt the ground sits a few centimetres below the road top (-0.02) so it never covers it.
+	var land := lerpf(-0.08, hills, road_flat) + cliffs
 	for point in CABIN_POINTS:
 		var distance := Vector2(x, z).distance_to(point)
 		if distance < 9.0:
@@ -100,12 +107,23 @@ func _build_terrain() -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
+	var patches := FastNoiseLite.new()
+	patches.seed = world_seed + 17
+	patches.frequency = 0.03
 	for z in resolution + 1:
 		for x in resolution + 1:
 			var wx := -HALF_SIZE + float(x) / resolution * MAP_SIZE
 			var wz := -HALF_SIZE + float(z) / resolution * MAP_SIZE
 			vertices.append(Vector3(wx, height_at(wx, wz), wz))
+			# Large-scale patches (moss, bare soil, leaf litter) so the tiled texture does not repeat visibly.
+			var n := patches.get_noise_2d(wx, wz)
+			var m := noise.get_noise_2d(wz * 1.7, wx * 1.7)
+			var patch := Color(1.0, 1.0, 1.0)
+			if n > 0.15: patch = patch.lerp(Color(0.82, 1.08, 0.78), clampf((n - 0.15) * 3.0, 0.0, 1.0))
+			elif n < -0.2: patch = patch.lerp(Color(1.1, 0.95, 0.8), clampf((-n - 0.2) * 3.0, 0.0, 1.0))
+			colors.append(patch * (0.92 + m * 0.16))
 			normals.append(Vector3.UP)
 			uvs.append(Vector2(float(x) / resolution, float(z) / resolution))
 	for z in resolution:
@@ -120,13 +138,19 @@ func _build_terrain() -> void:
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.regen_normal_maps()
 	ground_material = MeshTools.textured(load("res://assets/textures/forest_floor.png"), Color("b4a47e"))
-	ground_material.uv1_scale = Vector3(180, 180, 1)
+	ground_material.uv1_scale = Vector3(220, 220, 1)  # one tile every ~4.5 m
 	ground_material.roughness = 0.94
+	ground_material.vertex_color_use_as_albedo = true
+	ground_material.normal_enabled = true
+	ground_material.normal_texture = load("res://assets/textures/forest_floor_normal.png")
+	ground_material.normal_scale = 0.9
+	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	var ground := MeshTools.mesh_node(self, mesh, ground_material)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
@@ -328,6 +352,7 @@ func set_season(season: String, snow: float = 0.0) -> void:
 	_season = season
 	_snow_cover = snow
 	_update_ground()
+	if clutter: clutter.set_season(season, snow)
 	if tree_material:
 		tree_material.albedo_color = {"spring": Color("c4e5b0"), "summer": Color("a2c48d"), "autumn": Color("e5b27c"), "winter": Color("a8b5b5")}.get(season, Color.WHITE)
 	if grass_material:
@@ -338,13 +363,16 @@ func set_weather(wetness: float, snow: float) -> void:
 	_snow_cover = snow
 	if ground_material:
 		ground_material.roughness = lerpf(0.94, 0.32, wetness)
+	if clutter and absf(clutter._snow - snow) > 0.05: clutter.set_season(_season, snow)
 	_update_ground()
 
 
 func _update_ground() -> void:
 	if not ground_material: return
-	var tint: Color = {"spring": Color("a8c78c"), "summer": Color("91a66c"), "autumn": Color("b49b70"), "winter": Color("a5b2ac")}.get(_season, Color("b49b70"))
-	ground_material.albedo_color = tint.lerp(Color("e3e9e7"), _snow_cover * 0.85) * Color(0.38 + _daylight * 0.62, 0.38 + _daylight * 0.62, 0.38 + _daylight * 0.62)
+	# Light-touch seasonal tint over the texture; the sun/moon lighting already handles day and night.
+	var tint: Color = {"spring": Color("d8e6c8"), "summer": Color("dce2c4"), "autumn": Color("e6dcc4"), "winter": Color("d8dedc")}.get(_season, Color("e6dcc4"))
+	# Snow brightens the soil far past 1.0 so the litter reads as a white blanket with texture under it.
+	ground_material.albedo_color = tint.lerp(Color(2.25, 2.3, 2.4), _snow_cover * 0.9)
 
 
 ## Campfire lights breathe with a cheap two-sine flicker.

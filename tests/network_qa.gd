@@ -145,7 +145,7 @@ func _client_tick() -> void:
 		phase = 2
 	if phase >= 2 and app.session and app.session.started and not app.session.ended and app.controllers.has(app.local_id):
 		var player: SurvivorController = app.controllers[app.local_id]
-		app.ui.touch.move = Vector2(1, 0)
+		app.ui.touch.move = Vector2(-1, 0)  # walk away from the road: traffic must not hit the client mid-test
 		if phase == 2:
 			check(app.controllers.size() == 2, "client spawned both")
 			phase = 3
@@ -173,7 +173,7 @@ func _client_tick() -> void:
 		phase = 5
 	elif phase == 5 and app.network.last_snapshot.size() > 0 and app.network.local_player_id != "":
 		var same: bool = app.session.players[app.local_id].hp == app.get_meta("reconnect_hp") and app.session.players[app.local_id].lives == app.get_meta("reconnect_lives")
-		FileAccess.open(work + "/reconnect-done.txt", FileAccess.WRITE).store_string(JSON.stringify({"connected": same}))
+		FileAccess.open(work + "/reconnect-done.txt", FileAccess.WRITE).store_string(JSON.stringify({"connected": same, "hp": [app.get_meta("reconnect_hp"), app.session.players[app.local_id].hp], "lives": [app.get_meta("reconnect_lives"), app.session.players[app.local_id].lives], "position": str(app.controllers[app.local_id].global_position)}))
 		phase = 6
 
 

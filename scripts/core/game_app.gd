@@ -189,7 +189,7 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 	spawns.configure(session, world, controllers.values())
 	traffic.players = controllers.values()
 	for i in 7: spawns._spawn_enemy()
-	for i in 12: spawns.spawn_animal()
+	for i in SpawnDirector.START_ANIMALS: spawns.spawn_animal()
 	_scatter_loot()
 	ui.show_game(session, local_id, controllers[local_id])
 	DisplayServer.screen_set_keep_on(true)
@@ -199,17 +199,65 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 	print("MATCH_STARTED ", session.match_id, " seed=", seed_value, " role=", network.role, " players=", participants.size())
 
 
+## [item, weight, min count, max count]. Weapons and ammo are common on purpose: the forest is a
+## scavenger hunt, and every area the player walks into keeps some loot nearby.
+const LOOT_TABLE := [
+	["ammo_9mm", 14, 10, 24], ["ammo_shell", 10, 4, 8], ["ammo_rifle", 8, 4, 8], ["ammo_38", 8, 6, 12],
+	["pistol", 3, 1, 1], ["revolver", 3, 1, 1], ["smg", 2, 1, 1], ["shotgun", 3, 1, 1], ["rifle", 2, 1, 1],
+	["hunting_rifle", 1, 1, 1], ["machete", 3, 1, 1], ["bat", 3, 1, 1], ["axe", 2, 1, 1],
+	["medkit", 3, 1, 1], ["bandage", 6, 1, 2], ["canned_food", 6, 1, 2], ["fruit", 6, 1, 3],
+	["water", 6, 1, 2], ["wood", 6, 1, 3], ["battery", 4, 1, 2],
+]
+const LOOT_NEARBY_TARGET := 10
+const LOOT_NEARBY_RADIUS := 70.0
+const LOOT_CAP := 420
+var _loot_rng := RandomNumberGenerator.new()
+var _loot_left := 6.0
+
+
 func _scatter_loot() -> void:
+	_loot_rng.seed = _last_seed ^ 0x31ab
+	_loot_left = 6.0
 	var origin := world.safe_spawn
 	var starters := [["pistol", 1], ["ammo_9mm", 24], ["bandage", 2], ["wood", 3], ["fruit", 2], ["water", 1]]
 	for i in starters.size():
 		_create_session_item(starters[i][0], starters[i][1], origin + Vector3(2.2 + i * 0.75, 0, 1.4))
-	var table := ["ammo_9mm", "ammo_shell", "ammo_rifle", "medkit", "bandage", "canned_food", "fruit", "water", "wood", "battery", "machete", "shotgun", "rifle"]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = _last_seed ^ 0x31ab
-	for i in 55:
-		var p := world.safe_position(origin, 15.0, 360.0)
-		_create_session_item(table[rng.randi_range(0, table.size() - 1)], 1, p)
+	for cabin in ForestWorld.CABIN_POINTS:  # every cabin hides a few supplies, often a weapon
+		for k in 3:
+			var at := Vector3(cabin.x + _loot_rng.randf_range(-2.2, 2.2), 0.0, cabin.y + _loot_rng.randf_range(-1.8, 1.8))
+			at.y = world.height_at(cabin.x, cabin.y) + 0.35
+			var roll := _roll_loot()
+			if k == 0 and not session.weapons.has(roll[0]): roll = [["revolver", "shotgun", "machete", "axe", "bat", "rifle"][_loot_rng.randi() % 6], 1]
+			_create_session_item(roll[0], roll[1], at)
+	for i in 120:
+		var roll := _roll_loot()
+		_create_session_item(roll[0], roll[1], world.safe_position(origin, 12.0, 260.0))
+
+
+func _roll_loot() -> Array:
+	var total := 0
+	for row in LOOT_TABLE: total += int(row[1])
+	var pick := _loot_rng.randi_range(1, total)
+	for row in LOOT_TABLE:
+		pick -= int(row[1])
+		if pick <= 0: return [row[0], _loot_rng.randi_range(int(row[2]), int(row[3]))]
+	return ["fruit", 1]
+
+
+## Host only: keeps a handful of pickups around each living player so long walks still find loot.
+func _top_up_loot(delta: float) -> void:
+	_loot_left -= delta
+	if _loot_left > 0.0: return
+	_loot_left = 6.0
+	if session.items.size() >= LOOT_CAP: return
+	for controller in controllers.values():
+		if not is_instance_valid(controller): continue
+		var near := 0
+		for id in session.items:
+			if (session.items[id]["position"] as Vector3).distance_to(controller.global_position) < LOOT_NEARBY_RADIUS: near += 1
+		for i in clampi(LOOT_NEARBY_TARGET - near, 0, 2):
+			var roll := _roll_loot()
+			_create_session_item(roll[0], roll[1], world.safe_position(controller.global_position, 18.0, 60.0))
 
 
 func _physics_process(delta: float) -> void:
@@ -220,6 +268,7 @@ func _physics_process(delta: float) -> void:
 	var is_host := network.role != "client"
 	if is_host:
 		session.tick(delta)
+		_top_up_loot(delta)
 		_snapshot_left -= delta
 		if network.role == "host" and _snapshot_left <= 0.0:
 			_snapshot_left = 0.05
@@ -239,6 +288,7 @@ func _process(delta: float) -> void:
 	if controllers.has(local_id) and controllers[local_id].camera:
 		camera_position = controllers[local_id].camera.global_position
 	if environment: environment.update_from_clock(session.clock, delta, camera_position)
+	if world and world.clutter: world.clutter.update_focus(camera_position)
 	if traffic: traffic.set_night(session.clock.is_night())
 	if audio and not session.ended:
 		var danger := _update_creature_audio(camera_position, delta)
@@ -366,7 +416,7 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 				if i < 3: Vfx.impact(self, hit["position"], hit.get("normal", Vector3.UP), landed, settings.values["reduced_blood"])
 				if landed and i == 0: audio.play_at("hit", hit["position"], -4.0, 30.0)
 		spawns.alert(actor.global_position, float(weapon["noise"]))
-		audio.play_at(weapon_id, actor.global_position, 0.0, 120.0, 0.04)
+		audio.play_at(str(weapon.get("sound", weapon_id)), actor.global_position, 0.0, 120.0, 0.04)
 		Vfx.muzzle_flash(self, origin, direction)
 	else:
 		var shape := SphereShape3D.new()
@@ -414,7 +464,7 @@ func _present_event(event: String, data: Dictionary) -> void:
 		var weapon := str(data.get("weapon", "knife"))
 		var firearm: bool = session.weapons.get(weapon, {}).get("kind") == "firearm"
 		actor.visual.action("shoot" if firearm else "attack")
-		audio.play_at(weapon if firearm else "melee", actor.global_position, 0.0, 120.0 if firearm else 25.0, 0.04)
+		audio.play_at(str(session.weapons.get(weapon, {}).get("sound", weapon)) if firearm else "melee", actor.global_position, 0.0, 120.0 if firearm else 25.0, 0.04)
 		if firearm: Vfx.muzzle_flash(self, actor.global_position + Vector3.UP * 1.4, -actor.visual.global_basis.z)
 	elif event == "reload":
 		actor.visual.action("reload")
@@ -632,7 +682,7 @@ func _on_respawn(player_id: String) -> void:
 		if id != player_id and session.players[id].state == "alive": near = controllers[id].global_position
 	actor.global_position = world.safe_position(near, 8.0, 18.0)
 	actor.visual.visible = true
-	actor.visual.model.rotation.z = 0
+	actor.visual.revive()
 	audio.play_at("respawn", actor.global_position, -2.0, 30.0)
 	Vfx.sparkle(self, actor.global_position, Color("9fd8ff"), 30)
 	if player_id == local_id and actor.camera:
@@ -766,7 +816,7 @@ func _sync_vehicles(list: Array) -> void:
 		if not traffic.vehicles.has(id):
 			var car := VehicleActor.new()
 			traffic.add_child(car)
-			car.setup(id, int(data.get("direction", 1)), int(data.get("variant", 0)), _last_seed)
+			car.setup(id, int(data.get("direction", 1)), int(data.get("variant", 0)), _last_seed, int(data.get("paint", 0)))
 			car.is_authority = false
 			traffic.vehicles[id] = car
 		var p: Array = data.get("position", [0, 0, 0])
@@ -918,7 +968,23 @@ func _read_qa_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--qa-weather="): session.clock.force_weather_for_qa(arg.trim_prefix("--qa-weather="))
 	if "--qa-no-fog" in OS.get_cmdline_user_args(): environment.environment.fog_enabled = false
+	if "--qa-traffic" in OS.get_cmdline_user_args(): _qa_traffic_lineup()
 	if _capture_path != "": _capture.call_deferred()
+
+
+## QA/documentation only: one parked vehicle of every type along the road next to the player.
+func _qa_traffic_lineup() -> void:
+	var player: SurvivorController = controllers[local_id]
+	player.global_position = Vector3(10.5, world.height_at(10.5, 30.0) + 0.1, 30.0)
+	player.yaw = deg_to_rad(28.0)
+	player.pitch = -0.18
+	for i in VehicleActor.TYPES.size():
+		var car := VehicleActor.new()
+		traffic.add_child(car)
+		var lane := -1 if i % 2 == 0 else 1
+		car.setup("qa-lineup-%d" % i, lane, i, 31 + i * 7, i)
+		car.is_authority = false
+		car.position = Vector3(VehicleActor.lane_x(lane, i), 0.05, 18.0 - i * 9.5)
 
 
 func _capture_menu(path: String) -> void:

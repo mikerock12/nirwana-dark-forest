@@ -28,7 +28,28 @@ func _run() -> void:
 	check(app.world.shelters.size() == 9 and app.world.fire_positions.size() >= 10, "cabins and campfires")
 	check(app.controllers["host"].camera.current, "third person camera")
 	check(app.controllers["host"].visual.player.has_animation("Idle"), "rigged survivor")
-	check(app.spawns.enemies.size() >= 1 and app.spawns.animals.size() == 12, "ecosystem populated")
+	check(app.spawns.enemies.size() >= 1 and app.spawns.animals.size() == SpawnDirector.START_ANIMALS, "ecosystem populated")
+	var host_position: Vector3 = app.controllers["host"].global_position
+	var nearby := 0
+	var weapon_kinds := {}
+	for id in app.session.items:
+		var drop: Dictionary = app.session.items[id]
+		if (drop["position"] as Vector3).distance_to(host_position) < 70.0: nearby += 1
+		if app.session.weapons.has(drop["item_id"]): weapon_kinds[drop["item_id"]] = true
+	check(nearby >= 15, "loot near spawn (%d)" % nearby)
+	check(weapon_kinds.size() >= 6, "varied weapons on the map (%d kinds)" % weapon_kinds.size())
+	for id in app.session.items.keys():
+		if (app.session.items[id]["position"] as Vector3).distance_to(host_position) < 80.0: app.session.items.erase(id)
+	app._loot_left = 0.0
+	app._top_up_loot(0.1)
+	var refilled := 0
+	for id in app.session.items:
+		if (app.session.items[id]["position"] as Vector3).distance_to(host_position) < 70.0: refilled += 1
+	check(refilled == 2, "loot keeps appearing around the player")
+	var close_animals := 0
+	for animal in app.spawns.animals.values():
+		if animal.global_position.distance_to(host_position) < 70.0: close_animals += 1
+	check(close_animals >= 15, "animals roam near the player (%d)" % close_animals)
 	check(app.ui.root.size == root.get_visible_rect().size, "responsive root")
 	check(app.ui.hud.size == root.get_visible_rect().size, "responsive hud")
 	paused = true
@@ -81,6 +102,15 @@ func _run() -> void:
 	animal.kill()
 	await process_frame
 	check(_raw_meat_count() > raw_before, "animal drops raw food")
+	app.session.give_item("host", "revolver", 1)
+	app.session.give_item("host", "ammo_38", 12)
+	app.session.players["host"].inventory.magazines["revolver"] = 0
+	check(app.session.begin_reload("host", "revolver"), "revolver reloads with .38")
+	app.session.tick(2.4)
+	check(int(app.session.players["host"].inventory.magazines["revolver"]) == 6, "revolver holds six")
+	player.equip("knife")
+	player._equip_slot(1)
+	check(player.equipped == "revolver", "slot picks best owned sidearm")
 	app.session.players["host"].hp = 100
 	var car := VehicleActor.new()
 	app.traffic.add_child(car)

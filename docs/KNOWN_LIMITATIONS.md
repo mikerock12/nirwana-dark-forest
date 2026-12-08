@@ -1,6 +1,7 @@
 # Limitações conhecidas
 
-- A arte usa realismo estilizado/low-poly; não é apresentada como fotorealismo.
+- A arte usa realismo estilizado/low-poly; não é apresentada como fotorealismo. Os veículos são modelos genéricos procedurais e não reproduzem marcas ou modelos reais.
+- Os clipes dos zumbis/vampiros Kenney movem membros rígidos em pêndulo; a passada acompanha a velocidade, mas não há apoio de pé por IK.
 - Não há migração automática de host. Se o host sair e a janela de reconexão expirar, a sessão é interrompida.
 - LAN pressupõe rede de confiança; não há antifraude forte nem criptografia própria.
 - Broadcast UDP pode ser bloqueado. IP manual é o fallback, mas isolamento de clientes impede conexão.
