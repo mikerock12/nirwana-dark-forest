@@ -19,6 +19,7 @@ func _initialize() -> void:
 		var ratio: float = await _slip(str(case[0]), float(case[1]))
 		check(ratio < 0.3, "%s at %.1f m/s keeps planted feet (slip %.2f)" % [case[0], case[1], ratio])
 	await _action_survives_locomotion()
+	_stance_checks()
 	print("ANIMATION_QA checks=%d failures=%d" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
 
@@ -101,6 +102,20 @@ func _action_survives_locomotion() -> void:
 	check(visual.dead and not visual.tree.active, "death pose holds")
 	visual.revive()
 	check(not visual.dead and visual.tree.active, "respawn restores locomotion")
+	visual.queue_free()
+
+
+func _stance_checks() -> void:
+	var visual := CharacterVisual.new()
+	root.add_child(visual)
+	visual.build("male")
+	visual.set_stance(true, false, 1.0)
+	check(absf(visual.scale.y - 1.0) < 0.01, "crouch does not scale the model")
+	check(visual.stance_name() == "crouch", "crouch pose is active")
+	check(visual._stance != null and visual._stance._upper.size() == 2 and visual._stance._lower.size() == 2, "crouch can bend both legs")
+	visual.set_stance(false, true, 1.0)
+	check(visual.stance_name() == "prone" and visual.current == "Lie_Idle", "prone uses the lie clip")
+	check(absf(visual.scale.y - 1.0) < 0.01, "prone does not scale the model")
 	visual.queue_free()
 
 

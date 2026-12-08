@@ -53,7 +53,7 @@ func spawn_near_players() -> void:
 	var focus := focus_player.global_position
 	var lane := -1 if _rng.randf() < 0.5 else 1
 	var model := VehicleActor.pick_variant(_rng)
-	var start := Vector3(VehicleActor.lane_x(lane, model), 0.05, clampf(focus.z - lane * 190.0, -480, 480))
+	var start := Vector3(VehicleActor.lane_x(lane, model), VehicleActor.road_height(), clampf(focus.z - lane * 190.0, -480, 480))
 	for candidate in players:  # never pop a vehicle into existence next to someone
 		if is_instance_valid(candidate) and candidate.global_position.distance_to(start) < 60.0: return
 	for other in vehicles.values():  # nor on top of another vehicle in the same lane

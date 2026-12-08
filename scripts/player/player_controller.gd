@@ -41,7 +41,18 @@ var pitch := -0.18
 var dodge_left := 0.0
 var dodge_cooldown := 0.0
 var crouched := false
+var prone := false
 var aiming := false
+const STEP_UP := 0.5
+const JUMP_VELOCITY := 8.2
+const STAND_HEIGHT := 1.8
+const CROUCH_HEIGHT := 1.15
+const PRONE_HEIGHT := 0.48
+const BODY_RADIUS := 0.34
+var _collider: CollisionShape3D
+var _coyote := 0.0
+var _crouch_hold := 0.0
+var _kick_left := 0.0
 var _just_remote: Array = []
 var _auto_next_msec := 0
 var _last_input: Dictionary = {"move": Vector2.ZERO, "held": {}, "just": []}
@@ -56,15 +67,11 @@ func setup(id: String, model: String, local: bool, authority: bool, game: GameSe
 	world = terrain
 	collision_layer = 2
 	collision_mask = 1 | 2 | 4 | 8 | 16
-	floor_snap_length = 0.35
+	floor_snap_length = 0.5
 	floor_max_angle = deg_to_rad(48)
-	var shape := CapsuleShape3D.new()
-	shape.radius = 0.34
-	shape.height = 1.8
-	var collider := CollisionShape3D.new()
-	collider.shape = shape
-	collider.position.y = 0.9
-	add_child(collider)
+	_collider = CollisionShape3D.new()
+	add_child(_collider)
+	_apply_capsule()
 	visual = CharacterVisual.new()
 	add_child(visual)
 	visual.build(character)
@@ -115,6 +122,7 @@ func _physics_process(delta: float) -> void:
 	if not is_authority and not is_local:
 		if has_network_target:
 			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
+		visual.set_stance(crouched, prone, delta)
 		visual.locomotion(aiming, delta)
 		return
 	if state.state != "alive" or not state.connected:
@@ -137,7 +145,7 @@ func _physics_process(delta: float) -> void:
 	direction = Basis(Vector3.UP, yaw) * direction
 	if direction.length_squared() > 1.0: direction = direction.normalized()
 	aiming = bool(input["held"].get("aim", false))
-	if input["just"].has("crouch"): crouched = not crouched
+	_update_posture(input, delta)
 	dodge_cooldown = maxf(0.0, dodge_cooldown - delta)
 	if input["just"].has("dodge") and dodge_cooldown <= 0.0 and state.stamina >= 25.0:
 		dodge_left = 0.32
@@ -146,25 +154,42 @@ func _physics_process(delta: float) -> void:
 		visual.action("dodge")
 	dodge_left = maxf(0.0, dodge_left - delta)
 	var sprinting: bool = (bool(input["held"].get("sprint", false)) or input["move"].length() > 0.93) and direction.length() > 0.2 and not aiming and not crouched and state.stamina > 0.0
-	var speed := 5.5 if sprinting else (1.8 if crouched else (2.5 if aiming else 3.4))
+	var speed := 5.5 if sprinting else (0.85 if prone else (1.8 if crouched else (2.5 if aiming else 3.4)))
 	if dodge_left > 0.0:
 		if direction.length_squared() < 0.01: direction = -global_basis.z
 		direction = direction.normalized()
 		speed = 8.5
+	if _kick_left > 0.0:
+		_kick_left = maxf(0.0, _kick_left - delta)
+		var boost := -visual.global_basis.z
+		boost.y = 0.0
+		if boost.length() > 0.1:
+			direction = boost.normalized()
+			speed = maxf(speed, 7.5)
 	if sprinting: state.stamina = maxf(0.0, state.stamina - delta * 18.0)
 	elif dodge_left <= 0.0: state.stamina = minf(100.0, state.stamina + delta * 14.0)
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
 	velocity.y -= 22.0 * delta
-	if is_on_floor() and velocity.y < 0: velocity.y = -1.5
+	if is_on_floor():
+		_coyote = 0.12
+		if velocity.y < 0.0: velocity.y = -1.5
+	else:
+		_coyote = maxf(0.0, _coyote - delta)
+	_try_jump(input)
+	_try_step(Vector3(velocity.x, 0.0, velocity.z))
 	move_and_slide()
 	if direction.length_squared() > 0.01:
 		var target_yaw := yaw if aiming else atan2(-direction.x, -direction.z)
 		visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 1.0 - exp(-12.0 * delta))
 	elif aiming:
 		visual.rotation.y = lerp_angle(visual.rotation.y, yaw, 1.0 - exp(-12.0 * delta))
+	visual.set_stance(crouched, prone, delta)
 	visual.locomotion(aiming, delta)
-	visual.scale.y = move_toward(visual.scale.y, 0.68 if crouched else 1.0, delta * 5.0)
+	var cam_y := 0.42 if prone else (0.95 if crouched else 1.52)
+	flashlight.position.y = lerpf(flashlight.position.y, cam_y - 0.08, 1.0 - exp(-8.0 * delta))
+	if pivot:
+		pivot.position.y = lerpf(pivot.position.y, cam_y, 1.0 - exp(-8.0 * delta))
 	_handle_commands(input)
 	moved.emit(player_id, global_position, visual.rotation.y, direction.length())
 
@@ -201,7 +226,8 @@ func _handle_commands(input: Dictionary) -> void:
 		match action:
 			"attack":
 				_auto_next_msec = Time.get_ticks_msec() + int(float(_weapon_info().get("cooldown", 0.3)) * 1000.0)
-				var origin := global_position + Vector3.UP * 1.45
+				var eye := 0.32 if prone else (0.85 if crouched else 1.45)
+				var origin := global_position + Vector3.UP * eye
 				var direction := -global_basis.z
 				if camera:
 					origin = camera.global_position
@@ -210,7 +236,11 @@ func _handle_commands(input: Dictionary) -> void:
 					direction = _assisted_direction(origin, direction)
 				# Face the shot so the character never attacks with its back turned.
 				visual.rotation.y = atan2(-direction.x, -direction.z)
-				command.emit(player_id, "attack", {"weapon": equipped, "origin": origin, "direction": direction})
+				var flying_kick := not is_on_floor() and str(_weapon_info().get("kind", "melee")) != "firearm"
+				if flying_kick:
+					_kick_left = 0.28
+					origin = global_position + Vector3.UP * 0.85
+				command.emit(player_id, "attack", {"weapon": equipped, "origin": origin, "direction": direction, "flying_kick": flying_kick})
 			"reload": command.emit(player_id, "reload", {"weapon": equipped})
 			"interact": command.emit(player_id, "interact", {})
 			"flashlight":
@@ -299,6 +329,151 @@ func apply_snapshot(data: Dictionary) -> void:
 		has_network_target = true
 	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
 	aiming = bool(data.get("aiming", false))
+	if not is_local and data.has("posture"):
+		var posture := str(data.get("posture", "stand"))
+		prone = posture == "prone"
+		crouched = posture != "stand"
+		_apply_capsule()
+
+
+func posture_name() -> String:
+	if prone: return "prone"
+	if crouched: return "crouch"
+	return "stand"
+
+
+func body_height() -> float:
+	if _collider == null or _collider.shape == null: return 0.0
+	if _collider.shape is CapsuleShape3D:
+		return (_collider.shape as CapsuleShape3D).height
+	return 0.0
+
+
+func _apply_capsule() -> void:
+	var height := STAND_HEIGHT
+	var radius := BODY_RADIUS
+	if prone:
+		height = PRONE_HEIGHT
+		radius = 0.22
+	elif crouched:
+		height = CROUCH_HEIGHT
+	height = maxf(height, radius * 2.0 + 0.02)
+	var shape := _collider.shape as CapsuleShape3D
+	if shape == null:
+		shape = CapsuleShape3D.new()
+		_collider.shape = shape
+	shape.radius = radius
+	shape.height = height
+	_collider.position = Vector3(0, height * 0.5, 0)
+
+
+func _update_posture(input: Dictionary, delta: float) -> void:
+	if input["just"].has("crouch"):
+		if prone:
+			_set_posture("stand")
+		elif crouched:
+			_set_posture("prone")
+		else:
+			_set_posture("crouch")
+	if bool(input["held"].get("crouch", false)) and not prone:
+		_crouch_hold += delta
+		if _crouch_hold >= 0.45 and crouched:
+			_set_posture("prone")
+	else:
+		_crouch_hold = 0.0
+
+
+func _set_posture(next: String) -> void:
+	var height := STAND_HEIGHT
+	var radius := BODY_RADIUS
+	if next == "prone":
+		height = PRONE_HEIGHT
+		radius = 0.22
+	elif next == "crouch":
+		height = CROUCH_HEIGHT
+	if height > body_height() + 0.02 and not _space_for(height, radius):
+		return
+	prone = next == "prone"
+	crouched = next != "stand"
+	_apply_capsule()
+
+
+func _space_for(height: float, radius: float) -> bool:
+	var space := get_world_3d().direct_space_state
+	if space == null: return true
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = radius * 0.92
+	capsule.height = maxf(height - 0.05, capsule.radius * 2.0 + 0.02)
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = capsule
+	params.transform = Transform3D(Basis.IDENTITY, global_position + Vector3(0, capsule.height * 0.5 + 0.03, 0))
+	params.collision_mask = collision_mask
+	params.exclude = [get_rid()]
+	return space.intersect_shape(params, 1).is_empty()
+
+
+func _try_jump(input: Dictionary) -> void:
+	if not input["just"].has("jump") or prone or _coyote <= 0.0:
+		return
+	if crouched and not _space_for(STAND_HEIGHT, BODY_RADIUS):
+		return
+	if crouched:
+		_set_posture("stand")
+	velocity.y = JUMP_VELOCITY
+	_coyote = 0.0
+	visual.action("jump")
+
+
+## Lifts the body onto a low ledge before move_and_slide, up to STEP_UP metres.
+func _try_step(horizontal: Vector3) -> void:
+	if velocity.y > 0.2 or not is_on_floor():
+		return
+	var dir := Vector3(horizontal.x, 0.0, horizontal.z)
+	if dir.length() < 0.25:
+		return
+	dir = dir.normalized()
+	var travel := dir * 0.48
+	if _cast_fraction(travel, 0.0) > 0.84:
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null: return
+	var from := global_position + Vector3.UP * 0.22
+	var ray := PhysicsRayQueryParameters3D.create(from, from + dir * 0.85, collision_mask)
+	ray.exclude = [get_rid()]
+	var hit := space.intersect_ray(ray)
+	if not hit.is_empty() and float(hit.normal.y) > 0.62:
+		return
+	if _cast_fraction(travel, STEP_UP) < 0.8:
+		return
+	var low := 0.0
+	var high := STEP_UP
+	for _i in 6:
+		var mid := (low + high) * 0.5
+		if _cast_fraction(travel, mid) > 0.86:
+			high = mid
+		else:
+			low = mid
+	if _cast_fraction(travel, high) < 0.8 or high < 0.025:
+		return
+	if _cast_fraction(Vector3.UP * (high + 0.04), 0.0) < 0.65:
+		return
+	global_position.y += high + 0.02
+
+
+func _cast_fraction(motion: Vector3, lift: float) -> float:
+	var space := get_world_3d().direct_space_state
+	if space == null or _collider == null or _collider.shape == null:
+		return 1.0
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = _collider.shape
+	params.transform = Transform3D(global_basis, global_position + global_basis * _collider.position + Vector3.UP * (lift + 0.045))
+	params.collision_mask = collision_mask
+	params.exclude = [get_rid()]
+	params.motion = motion
+	var fraction: PackedFloat32Array = space.cast_motion(params)
+	if fraction.is_empty():
+		return 1.0
+	return fraction[0]
 
 
 func input_packet() -> Dictionary:

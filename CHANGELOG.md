@@ -2,6 +2,21 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.4] — 2026-12-08
+
+### Corrigido
+
+- A colisão da estrada agora é um plano de altura fixa, separado do asfalto visual. Buracos, rachaduras e o acostamento irregular (pedras, grama, terra ondulada) não movem a superfície que os carros usam, então eles não flutuam nem quicam. O tráfego, a fila e os tipos de veículo continuam os mesmos.
+- O sobrevivente sobe meio-fio, degraus baixos e obstáculos de até cerca de 0,5 m em vez de parar na quina.
+- Agachar não achata mais o modelo. A cápsula fica mais baixa, o corpo desce e os joelhos dobram.
+- O chão e a porta de cada cabana ficam no nível do terreno ao redor. Dá para entrar: a porta não tem uma parede no vão e o piso não flutua nem fica enterrado.
+
+### Adicionado
+
+- Pulo com Espaço, direcional esquerdo do gamepad e o botão PULAR no toque.
+- Pulo seguido de ataque corpo a corpo no ar vira uma voadora: o golpe sai com o marcador `flying_kick` para o combate, com alcance um pouco maior.
+- Segundo toque em agachar, ou segurar o botão, deita o personagem e o faz rastejar, com cápsula ainda mais baixa e a pose deitada.
+
 ## [1.0.3] — 2026-12-08
 
 ### Corrigido
