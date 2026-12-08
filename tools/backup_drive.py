@@ -107,14 +107,17 @@ def main() -> None:
         shutil.copy2(release / name, DRIVE / "03 - Builds Windows" / name)
     shutil.copy2(release / OFFICIAL[2], DRIVE / "04 - Builds Android" / OFFICIAL[2])
     shutil.copy2(release / "SHA256SUMS.txt", DRIVE / "04 - Builds Android" / "SHA256SUMS.txt")
-    previous = ROOT / ".work" / "release-v1.0.0"
-    if previous.is_dir():
+    # Every earlier official release kept in .work/release-vX.Y.Z is preserved under "Anteriores".
+    for previous in sorted((ROOT / ".work").glob("release-v*")):
+        label = previous.name.removeprefix("release-")
+        if not previous.is_dir() or label == f"v{version}":
+            continue
         verify_official_assets(previous)
         for name in OFFICIAL[:2]:
-            destination = DRIVE / "03 - Builds Windows" / "Anteriores" / "v1.0.0" / name
+            destination = DRIVE / "03 - Builds Windows" / "Anteriores" / label / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(previous / name, destination)
-        destination = DRIVE / "04 - Builds Android" / "Anteriores" / "v1.0.0"
+        destination = DRIVE / "04 - Builds Android" / "Anteriores" / label
         destination.mkdir(parents=True, exist_ok=True)
         shutil.copy2(previous / OFFICIAL[2], destination / OFFICIAL[2])
         shutil.copy2(previous / "SHA256SUMS.txt", destination / "SHA256SUMS.txt")

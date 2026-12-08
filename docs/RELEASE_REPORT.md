@@ -70,6 +70,20 @@ A compilação não é apresentada como prova de funcionalidade. Detalhes e esta
 - Leitura local e SHA-256 de todos os arquivos, CRC dos ZIPs, clone/fsck do bundle, importação, domínio e integração no projeto restaurado aprovados.
 - Pasta e nove subpastas visualizadas no Google Drive, com proprietário `eu`; hashes remotos de todos os objetos não são fornecidos pela interface usada. Limitações físicas permanecem em `KNOWN_LIMITATIONS.md`.
 
+## Versão 1.0.2 publicada
+
+- Escopo: personagens deixam de andar de costas; câmera por arrasto no toque; controles de toque reorganizados; menu novo; seis trilhas e 77 efeitos originais; partículas de fogo, tiro, impacto e morte de monstros; HUD em PT-BR.
+- PR5: https://github.com/mikerock12/nirwana-dark-forest/pull/5, merge `c6a9e58d65c541e871d79ff1a0a52b0838640244`.
+- CI final `47974184498`; release oficial `47974695627`; tag `v1.0.2`.
+- Release: https://github.com/mikerock12/nirwana-dark-forest/releases/tag/v1.0.2
+- Setup: 47.089.523 B, SHA-256 `11f6b8a995fbf2b9e9640d63586f0b2b06fcdf7bb06e3413bfeb332ebbed0abe`.
+- ZIP: 58.386.834 B, SHA-256 `7ebe3d375034b1773a314c90f8a5487fc8d0ca7280162419cc722970cf4e120f`.
+- APK ARM64: 46.140.053 B, SHA-256 `7e76af972f76281c2cee0aa3d09ed0515a4f66dd55a3a87aabdc86ae11ad26c7`; versionCode 3; certificado igual ao da 1.0.1 (atualização por cima preserva os dados).
+- Artefatos baixados da release e conferidos contra `SHA256SUMS.txt` e os digests da API.
+- Testes: domínio 59/0, integração 62/0, protocolo 10/0, LAN host/cliente sem falhas, validação do projeto aprovada. EXE exportado executado.
+- Android: APK QA x86_64 em AVD Android 16 com GPU do host — menu, preparo, tutorial, partida, analógico com corrida, arrasto de câmera, ataque, pausa e configurações, sem erro de script no logcat. Com SwiftShader o emulador excede o limite de uniforms dos shaders (limitação do emulador, já vista na 1.0.1).
+- Portal PR125 mesclado (`0fda8a3`; CI hospedado do portal não iniciou por cobrança da conta, validação local 70/70, build e dry-run); Worker `688f5d84-c166-43ff-b493-b4682b2c972d`. Produção 1.0.2: catálogo e quatro capturas novas 200, três APIs com nome/tamanho/SHA-256 exatos, redirects 302 oficiais e privado 401.
+
 ## Caminhos locais
 
 - Projeto: `D:\PROJETOS\SoftwaresSmellsLikeTech\Nirwana-DarkFlorest\NirwanaDarkForest`.
