@@ -1,6 +1,10 @@
 class_name HUDOverlay
 extends Control
 
+const SEASON_NAMES := {"spring": "Primavera", "summer": "Verão", "autumn": "Outono", "winter": "Inverno"}
+const WEATHER_NAMES := {"clear": "Céu limpo", "partly_cloudy": "Poucas nuvens", "overcast": "Nublado", "fog": "Neblina", "light_rain": "Garoa", "heavy_rain": "Chuva forte", "storm": "Tempestade", "snow": "Neve", "blizzard": "Nevasca"}
+const MOON_NAMES := {"new": "Lua nova", "waxing_crescent": "Lua crescente", "first_quarter": "Quarto crescente", "waxing_gibbous": "Crescente gibosa", "full": "Lua cheia", "waning_gibbous": "Minguante gibosa", "last_quarter": "Quarto minguante", "waning_crescent": "Lua minguante"}
+
 var session: GameSession
 var local_id := ""
 var player: SurvivorController
@@ -89,6 +93,22 @@ func build(game: GameSession, id: String, controller: SurvivorController) -> voi
 	_crosshair.text = "·"
 
 
+## Touch layout: the bottom-left corner belongs to the analog stick and the top-right
+## corner to the system buttons, so the weapon and clock labels move out of the way.
+func set_touch_mode(enabled: bool) -> void:
+	if not enabled: return
+	_weapon.set_anchors_preset(PRESET_TOP_LEFT)
+	_weapon.position = Vector2(24, 134)
+	_weapon.size = Vector2(420, 32)
+	_weapon.add_theme_font_size_override("font_size", 18)
+	_world.offset_top = 84
+	_world.offset_bottom = 140
+	_partner.offset_top = 144
+	_partner.offset_bottom = 196
+	_prompt.offset_top = -190
+	_prompt.offset_bottom = -150
+
+
 func _label(pos: Vector2, font_size: int) -> Label:
 	var label := Label.new()
 	label.position = pos
@@ -136,14 +156,16 @@ func _process(delta: float) -> void:
 	_weapon.text = "%s · %s" % [session.weapons.get(player.equipped, {}).get("name", player.equipped), ("%d cartuchos" % magazine) if session.weapons.get(player.equipped, {}).get("kind") == "firearm" else "Corpo a corpo"]
 	_score.text = "SCORE  %06d" % session.score.team_score()
 	var phase: String = WorldClock.MOON_PHASES[session.clock.moon_phase]
-	_world.text = "%02d:%02d · Dia %d\n%s · %s · Lua %s" % [floori(session.clock.hours), floori(fposmod(session.clock.hours, 1.0) * 60), session.clock.day_index + 1, session.clock.season, session.clock.weather, phase]
+	_world.text = "%02d:%02d · Dia %d\n%s · %s · %s" % [floori(session.clock.hours), floori(fposmod(session.clock.hours, 1.0) * 60), session.clock.day_index + 1, SEASON_NAMES.get(session.clock.season, session.clock.season), WEATHER_NAMES.get(session.clock.weather, session.clock.weather), MOON_NAMES.get(phase, phase)]
 	_partner.text = ""
 	for id in session.players:
 		if id == local_id: continue
 		var other: PlayerState = session.players[id]
 		_partner.text = "%s · HP %d · %s · %s" % [other.display_name, ceili(other.hp), "◆".repeat(other.lives), other.state]
 	_prompt.text = prompt
-	_crosshair.visible = player.aiming
+	var firearm: bool = session.weapons.get(player.equipped, {}).get("kind") == "firearm"
+	_crosshair.visible = player.aiming or (firearm and InputBindings.is_touch_device())
+	_crosshair.text = "+" if player.aiming else "·"
 	message_left = maxf(0.0, message_left - delta)
 	_message.text = message if message_left > 0.0 else ""
 

@@ -20,7 +20,7 @@ func defaults() -> Dictionary:
 		"camera_smoothing": 12.0, "shoulder": 1, "deadzone": 0.18,
 		"hud_scale": 1.0, "high_contrast": false, "reduce_flashes": false,
 		"reduce_shake": false, "reduced_blood": false, "aim_assist": true,
-		"haptics": true, "touch_size": 1.0, "touch_opacity": 0.65,
+		"haptics": true, "touch_size": 1.0, "touch_look": 1.0, "touch_opacity": 0.65,
 		"left_handed": false, "touch_layout": {}, "key_bindings": {}, "tutorial_seen": false,
 	}
 
@@ -34,13 +34,15 @@ func _sanitized(raw: Dictionary) -> Dictionary:
 	for key in result:
 		if raw.has(key) and typeof(raw[key]) == typeof(result[key]):
 			result[key] = raw[key]
-	for key in ["master", "music", "sfx", "ambience", "voice", "render_scale", "touch_size", "touch_opacity"]:
+	for key in ["master", "music", "sfx", "ambience", "voice", "render_scale", "touch_opacity"]:
 		result[key] = clampf(float(result[key]), 0.0 if key != "render_scale" else 0.5, 1.0)
 	result["mouse_sensitivity"] = clampf(float(result["mouse_sensitivity"]), 0.0003, 0.008)
 	result["pad_sensitivity"] = clampf(float(result["pad_sensitivity"]), 0.4, 5.0)
 	result["fov"] = clampf(float(result["fov"]), 55.0, 95.0)
 	result["fps_limit"] = clampi(int(result["fps_limit"]), 30, 240)
 	result["deadzone"] = clampf(float(result["deadzone"]), 0.05, 0.5)
+	result["touch_size"] = clampf(float(result["touch_size"]), 0.7, 1.5)
+	result["touch_look"] = clampf(float(result["touch_look"]), 0.3, 2.5)
 	result["hud_scale"] = clampf(float(result["hud_scale"]), 0.75, 1.5)
 	result["profile_name"] = str(result["profile_name"]).strip_edges().left(24)
 	if result["profile_name"].is_empty(): result["profile_name"] = "Sobrevivente"

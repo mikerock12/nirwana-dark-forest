@@ -10,9 +10,9 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 | M04 | PASS | Import/boot locais e suíte; release oficial executada e instalador testado em pasta isolada |
 | M05 | PASS | Manifesto de 54 assets com origem/hash/licença; rigs/animações importados |
 | B01 | PASS | Windows portátil e Setup oficiais executados; hash do EXE instalado igual ao ZIP; desinstalação limpa |
-| B02 | PASS | `reports/android-qa.json`: APK x86_64 QA instalado, landscape, tutorial, partida, analógicos, inventário, pausa e configurações em AVD; ARM64 físico separado |
+| B02 | PASS | `reports/android-qa.json`: APK x86_64 QA instalado, landscape, tutorial, partida, analógicos, inventário, pausa e configurações em AVD; ARM64 físico separado; 1.0.2: APK x86_64 QA em AVD Android 16 com GPU do host — menu novo, preparo, tutorial, partida, analógico flutuante com corrida, arrasto de câmera, ataque virando para o alvo, pausa e configurações, sem erros de script no logcat |
 | B03 | PASS | Reinstalação `pm install -r` preservou identidade/tutorial; JSON atômico/corrupção testados; atualização física separada |
-| P01 | PARCIAL | Rigs, câmera, movimento e ações reais; playtest físico completo não declarado |
+| P01 | PARCIAL | Rigs, câmera, movimento e ações reais; 1.0.2 corrige personagens andando de costas (teste de orientação) e câmera touch; playtest físico completo não declarado |
 | P02 | PASS | Domínio: 3→2→1→0, duas ressuscitações, fim único |
 | P03 | PASS | Dois processos completos e eliminação individual; físico pendente |
 | P04 | PASS | Mortes simultâneas, proteção/respawn e eventos repetidos |
@@ -44,8 +44,10 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 ## Evidências automatizadas atuais
 
 - Domínio: 59 checks, zero falhas.
-- Integração: 32 checks, incluindo tráfego, menus, tutorial, inventário rolável/legível, pausa, lobby ativo, retomada, escala touch e ações de UI.
+- Integração: 62 checks, incluindo tráfego, menus, tutorial, inventário rolável/legível, pausa, lobby ativo, retomada, escala touch, ações de UI, alcance e posição dos botões touch, corrida pelo analógico, arrasto de câmera (também pelo dedo de ATACAR), mira alternável, troca de arma e orientação do personagem na direção do movimento.
 - Protocolo: 10 checks, zero falhas.
 - LAN: dois processos exit 0; input, snapshot, reconexão, match_id, ACK e persistência única.
+
+Áudio da 1.0.2 (trilhas e efeitos) foi gerado, importado e validado por manifesto/decodificação no Godot; audição em alto-falante de aparelho físico não foi homologada.
 
 Esta tabela é atualizada quando um novo relatório muda o estado; não representa homologação física automática.
