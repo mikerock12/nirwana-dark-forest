@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,14 +38,24 @@ def source_for(relative: str) -> tuple[str, str, str, str]:
     return ("Smells Like Tech", "Arquivo original gerado para Nirwana: Dark Forest", "Direitos reservados; distribuído com o jogo", "Pipeline reproduzível em tools/")
 
 
+def previous_dates() -> dict[str, str]:
+    manifest = ASSETS / "ASSET_MANIFEST.csv"
+    if not manifest.exists():
+        return {}
+    with manifest.open(encoding="utf-8") as stream:
+        return {row["path"]: row["acquired"] for row in csv.DictReader(stream)}
+
+
 def main() -> None:
+    dates = previous_dates()
+    today = date.today().isoformat()
     rows = []
     for path in sorted(ASSETS.rglob("*")):
         if not path.is_file() or path.suffix in {".import", ".csv", ".txt", ".md", ".translation"}:
             continue
         relative = path.relative_to(ASSETS).as_posix()
         author, url, license_name, changes = source_for(relative)
-        rows.append({"path": "assets/" + relative, "author": author, "source": url, "license": license_name, "acquired": "2026-12-06", "changes": changes, "sha256": sha(path), "bytes": path.stat().st_size})
+        rows.append({"path": "assets/" + relative, "author": author, "source": url, "license": license_name, "acquired": dates.get("assets/" + relative, today), "changes": changes, "sha256": sha(path), "bytes": path.stat().st_size})
     with (ASSETS / "ASSET_MANIFEST.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()

@@ -70,12 +70,12 @@ func _build_moon() -> void:
 
 func _particles(is_rain: bool) -> CPUParticles3D:
 	var particles := CPUParticles3D.new()
-	particles.amount = 500 if quality != "low" else 220
+	particles.amount = (900 if is_rain else 700) if quality != "low" else (320 if is_rain else 260)
 	particles.lifetime = 1.0 if is_rain else 4.0
 	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	particles.emission_box_extents = Vector3(18, 3, 18)
+	particles.emission_box_extents = Vector3(20, 3, 20) if is_rain else Vector3(16, 4, 16)
 	particles.direction = Vector3(-0.08, -1, 0.04)
-	particles.spread = 3.0
+	particles.spread = 3.0 if is_rain else 25.0
 	particles.initial_velocity_min = 16.0 if is_rain else 1.2
 	particles.initial_velocity_max = 22.0 if is_rain else 2.3
 	particles.gravity = Vector3(0, -8 if is_rain else -0.4, 0)
@@ -97,6 +97,10 @@ func _particles(is_rain: bool) -> CPUParticles3D:
 		particles.mesh = mesh
 	particles.emitting = false
 	return particles
+
+
+func snow_cover() -> float:
+	return _snow_amount
 
 
 func update_from_clock(clock: WorldClock, delta: float, camera_position: Vector3) -> void:
@@ -145,6 +149,7 @@ func update_from_clock(clock: WorldClock, delta: float, camera_position: Vector3
 	snow.position = camera_position + Vector3.UP * 7.0
 	_snow_amount = move_toward(_snow_amount, 1.0 if snowing else 0.0, delta * 0.012)
 	if world:
+		world.flicker_fires(Time.get_ticks_msec() * 0.001)
 		world.set_daylight(day)
 		world.set_weather(1.0 if raining else 0.0, _snow_amount)
 		if _last_season != clock.season:
