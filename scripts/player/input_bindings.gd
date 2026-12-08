@@ -1,7 +1,7 @@
 class_name InputBindings
 extends RefCounted
 
-const ACTIONS := ["move_left", "move_right", "move_forward", "move_back", "sprint", "crouch", "dodge", "aim", "attack", "reload", "interact", "inventory", "pause", "flashlight", "slot_1", "slot_2", "slot_3", "slot_4", "ping", "heal", "weapon_next"]
+const ACTIONS := ["move_left", "move_right", "move_forward", "move_back", "sprint", "crouch", "jump", "dodge", "aim", "attack", "reload", "interact", "inventory", "pause", "flashlight", "slot_1", "slot_2", "slot_3", "slot_4", "ping", "heal", "weapon_next"]
 
 
 static func configure(custom: Dictionary = {}, touch_only: bool = false) -> void:
@@ -14,6 +14,7 @@ static func configure(custom: Dictionary = {}, touch_only: bool = false) -> void
 	_key("move_back", KEY_S)
 	_key("sprint", KEY_SHIFT)
 	_key("crouch", KEY_CTRL)
+	_key("jump", KEY_SPACE)
 	_key("dodge", KEY_ALT)
 	_key("reload", KEY_R)
 	_key("interact", KEY_E)
@@ -47,6 +48,7 @@ static func configure(custom: Dictionary = {}, touch_only: bool = false) -> void
 	_button("heal", JOY_BUTTON_DPAD_UP)
 	_button("flashlight", JOY_BUTTON_DPAD_DOWN)
 	_button("crouch", JOY_BUTTON_RIGHT_STICK)
+	_button("jump", JOY_BUTTON_DPAD_LEFT)
 	_button("sprint", JOY_BUTTON_LEFT_STICK)
 	for action in custom:
 		if not InputMap.has_action(action): continue

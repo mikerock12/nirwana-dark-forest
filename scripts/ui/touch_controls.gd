@@ -15,6 +15,7 @@ const BUTTONS := {
 	"reload": [37.0, "RECARREGAR"],
 	"dodge": [37.0, "ESQUIVAR"],
 	"crouch": [35.0, "AGACHAR"],
+	"jump": [32.0, "PULAR"],
 	"interact": [42.0, "PEGAR"],
 	"weapon_next": [35.0, "ARMA"],
 	"heal": [31.0, "CURAR"],
@@ -22,7 +23,7 @@ const BUTTONS := {
 	"flashlight": [29.0, "LUZ"],
 	"pause": [29.0, "MENU"],
 }
-const TOGGLES := ["aim", "crouch"]
+const TOGGLES := ["aim"]
 const STEERING := ["attack", "aim"]
 const STICK_RADIUS := 74.0
 const SPRINT_THRESHOLD := 0.92
@@ -40,6 +41,8 @@ var interact_available := false
 var weapon_label := ""
 var weapon_is_melee := true
 var sprinting := false
+## Actions that stay lit from gameplay state (crouch / prone) rather than from the finger.
+var latched: Dictionary = {}
 
 var _move_finger := -1
 var _move_origin := Vector2.ZERO
@@ -213,6 +216,7 @@ func button_positions() -> Dictionary:
 		"weapon_next": a + Vector2(-6, -252) * s,
 		"interact": a + Vector2(-262, -66) * s,
 		"crouch": a + Vector2(-276, 44) * s,
+		"jump": a + Vector2(-360, 8) * s,
 		"pause": Vector2(right, top),
 		"inventory": Vector2(right - 74.0 * s, top),
 		"heal": Vector2(right - 148.0 * s, top),
@@ -297,7 +301,7 @@ func _draw_stick() -> void:
 
 func _draw_button(action: String, pos: Vector2) -> void:
 	var radius := _radius(action)
-	var active := bool(buttons.get(action, false))
+	var active := bool(buttons.get(action, false)) or bool(latched.get(action, false))
 	var dim := 1.0
 	if action == "interact" and not interact_available and not edit_mode: dim = 0.42
 	var fill := Color(0.06, 0.11, 0.09, opacity * 0.72 * dim)
@@ -321,6 +325,7 @@ func _draw_button(action: String, pos: Vector2) -> void:
 		"reload": _icon_reload(icon_center, k, icon_color)
 		"dodge": _icon_dodge(icon_center, k, icon_color)
 		"crouch": _icon_crouch(icon_center, k, icon_color)
+		"jump": _icon_jump(icon_center, k, icon_color)
 		"interact": _icon_hand(icon_center, k, icon_color)
 		"weapon_next": _icon_swap(icon_center, k, icon_color)
 		"heal": _icon_cross(icon_center, k, icon_color)
@@ -367,6 +372,11 @@ func _icon_dodge(c: Vector2, k: float, color: Color) -> void:
 	for offset in [-0.35, 0.25]:
 		var x: float = c.x + offset * k
 		draw_polyline(PackedVector2Array([Vector2(x - k * 0.3, c.y - k * 0.6), Vector2(x + k * 0.3, c.y), Vector2(x - k * 0.3, c.y + k * 0.6)]), color, 3.5, true)
+
+
+func _icon_jump(c: Vector2, k: float, color: Color) -> void:
+	draw_polyline(PackedVector2Array([c + Vector2(-k * 0.45, k * 0.15), c + Vector2(0, -k * 0.55), c + Vector2(k * 0.45, k * 0.15)]), color, 3.0, true)
+	draw_line(c + Vector2(0, -k * 0.15), c + Vector2(0, k * 0.7), color, 3.0, true)
 
 
 func _icon_crouch(c: Vector2, k: float, color: Color) -> void:

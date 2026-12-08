@@ -62,7 +62,7 @@ A validação em aparelho físico, áudio/desempenho/touch real e coop entre doi
 
 ## Controles
 
-Resumo Windows: **WASD**, mouse, **Shift** sprint, **Ctrl** agachar, **Alt** esquiva, **botão esquerdo** ataque, **direito** mira, **R** recarga, **E** coleta, **H** cura/comida, **1–4** armas, **F** lanterna, **Tab** mochila e **Esc** menu.
+Resumo Windows: **WASD**, mouse, **Shift** sprint, **Ctrl** agachar (de novo, ou segurar, deita), **Espaço** pular, **Alt** esquiva, **botão esquerdo** ataque, **direito** mira, **R** recarga, **E** coleta, **H** cura/comida, **1–4** armas, **F** lanterna, **Tab** mochila e **Esc** menu.
 
 No Android, o analógico esquerdo move e o direito controla a câmera. Botões dedicados ficam ao redor/acima dos analógicos. Posição, tamanho, opacidade e modo canhoto são ajustáveis; o tutorial pode ser reaberto na pausa.
 
@@ -132,7 +132,7 @@ Explore a hostile forest, fight zombies, vampires, witches and werewolves, scave
 
 Download the signed Android ARM64 APK, Windows installer or portable ZIP from [GitHub Releases](https://github.com/mikerock12/nirwana-dark-forest/releases/latest) and verify `SHA256SUMS.txt`. Windows does not require Godot. Android requires an ARM64 device with API 24 or later.
 
-Windows uses WASD/mouse, Shift/Ctrl/Alt, left/right mouse buttons, R, E, H, 1–4, F, Tab and Escape. Gamepad and key rebinding are supported. Android uses independent translucent left/right analog sticks for movement/camera and dedicated action buttons. Touch layout, scale, opacity and left-handed mode are customizable.
+Windows uses WASD/mouse, Shift/Ctrl/Space/Alt, left/right mouse buttons, R, E, H, 1–4, F, Tab and Escape. Ctrl crouches, a second press or a hold goes prone, and Space jumps (a melee attack in the air is a flying kick). Gamepad and key rebinding are supported. Android uses independent translucent left/right analog sticks for movement/camera and dedicated action buttons, including jump. Touch layout, scale, opacity and left-handed mode are customizable.
 
 For LAN, connect two devices to the same Wi-Fi/hotspot. The host creates a room and shares its local IPv4; the client uses discovery or manual `IP:24560`. No internet account, remote server or port forwarding is required. Client isolation may block LAN traffic. The host must stay online; host migration is not included in 1.0.0.
 

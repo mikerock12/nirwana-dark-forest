@@ -28,6 +28,7 @@ func _run() -> void:
 	check(app.world.shelters.size() == 9 and app.world.fire_positions.size() >= 10, "cabins and campfires")
 	check(app.controllers["host"].camera.current, "third person camera")
 	check(app.controllers["host"].visual.player.has_animation("Idle"), "rigged survivor")
+	await _movement_world()
 	check(app.spawns.enemies.size() >= 1 and app.spawns.animals.size() == SpawnDirector.START_ANIMALS, "ecosystem populated")
 	var host_position: Vector3 = app.controllers["host"].global_position
 	var nearby := 0
@@ -158,6 +159,180 @@ func _run() -> void:
 		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("INTEGRATION_QA checks=%d failures=%d" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
+
+
+func _movement_world() -> void:
+	var world := app.world
+	var flat_error := 0.0
+	for z in [-420.0, -180.0, 15.0, 210.0, 460.0]:
+		for x in [-4.75, -2.75, 0.0, 2.75, 4.75]:
+			flat_error = maxf(flat_error, absf(_ground_y(Vector3(x, 8.0, z)) - ForestWorld.ROAD_SURFACE_Y))
+	check(flat_error < 0.025, "road collision stays at one height (error %.3f)" % flat_error)
+	var visual := world.get_node_or_null("RoadVisual")
+	check(visual != null and visual.find_children("*", "CollisionShape3D", true, false).is_empty(), "road visuals do not collide")
+	check(world.get_node_or_null("RoadCollision") is StaticBody3D, "road collision is a separate body")
+	var shoulder := _ground_y(Vector3(8.0, 8.0, 40.0))
+	check(absf(shoulder - ForestWorld.SHOULDER_Y) < 0.04, "shoulder sits below the asphalt (%.2f)" % shoulder)
+	var doors := 0
+	var blocked := 0
+	var door_error := 0.0
+	for entry in world.cabin_entries:
+		doors += 1
+		var outside: Vector3 = entry["outside"]
+		var level := float(entry["level"])
+		door_error = maxf(door_error, absf(_ground_y(Vector3(outside.x, level + 4.0, outside.z)) - level))
+		if not _capsule_clear(outside, entry["inside"]): blocked += 1
+	check(doors == 9 and door_error < 0.06, "cabin entrances match the ground (error %.3f)" % door_error)
+	check(blocked == 0, "cabin doors are passable (%d blocked)" % blocked)
+	var player: SurvivorController = app.controllers["host"]
+	var home := player.global_position
+	var home_yaw := player.yaw
+	var mask := player.collision_mask
+	player.collision_mask = 1
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(8.6, 2.0, 240.0)
+	player.yaw = PI * 0.5
+	player.touch_move = Vector2.ZERO
+	player.touch_buttons = {}
+	for i in 50:
+		player._physics_process(1.0 / 60.0)
+	var curb := player.global_position
+	check(absf(curb.y - ForestWorld.SHOULDER_Y) < 0.1, "stands on the shoulder before the curb (y %.2f)" % curb.y)
+	player.touch_move = Vector2(0, -1)
+	for i in 100:
+		player._physics_process(1.0 / 60.0)
+	player.touch_move = Vector2.ZERO
+	check(player.global_position.x < 5.0, "steps onto the road instead of stopping (x %.2f)" % player.global_position.x)
+	check(absf(player.global_position.y - ForestWorld.ROAD_SURFACE_Y) < 0.15, "road step lands on the slab (y %.2f)" % player.global_position.y)
+	player.velocity = Vector3.ZERO
+	player.yaw = 0.0
+	player.global_position = Vector3(2.0, ForestWorld.ROAD_SURFACE_Y + 0.3, 80.0)
+	for i in 12:
+		player._physics_process(1.0 / 60.0)
+	var step := StaticBody3D.new()
+	step.collision_layer = 1
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.4, 0.45, 1.1)
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	shape.position.y = 0.225
+	step.add_child(shape)
+	app.add_child(step)
+	step.global_position = Vector3(player.global_position.x, ForestWorld.ROAD_SURFACE_Y, player.global_position.z - 1.35)
+	await physics_frame
+	var before := player.global_position
+	player.touch_move = Vector2(0, -1)
+	var climbed := before.y
+	for i in 80:
+		player._physics_process(1.0 / 60.0)
+		climbed = maxf(climbed, player.global_position.y)
+	player.touch_move = Vector2.ZERO
+	check(climbed > ForestWorld.ROAD_SURFACE_Y + 0.3, "steps up a 0.45 m obstacle (peak y %.2f)" % climbed)
+	check(player.global_position.z < before.z - 1.4, "keeps moving over the obstacle (z %.2f)" % player.global_position.z)
+	step.queue_free()
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(2.0, ForestWorld.ROAD_SURFACE_Y + 0.2, 120.0)
+	for i in 15:
+		player._physics_process(1.0 / 60.0)
+	var feet := player.global_position.y
+	player.touch_buttons = {"just_jump": true}
+	player._physics_process(1.0 / 60.0)
+	var jumped := player.velocity.y
+	player.touch_buttons = {}
+	check(jumped > 5.0, "jump pushes upward")
+	var rose := false
+	var airborne := false
+	for i in 20:
+		player._physics_process(1.0 / 60.0)
+		if not player.is_on_floor(): airborne = true
+		if player.global_position.y > feet + 0.45: rose = true
+	check(airborne and rose, "jump leaves the ground")
+	for i in 8:
+		if not player.is_on_floor(): break
+		player.touch_buttons = {"just_jump": true}
+		player._physics_process(1.0 / 60.0)
+		player.touch_buttons = {}
+		player._physics_process(1.0 / 60.0)
+	var kicks: Array = []
+	var on_attack := func(_id, action, payload):
+		if action == "attack": kicks.append(payload)
+	player.command.connect(on_attack)
+	player.touch_buttons = {"just_attack": true}
+	player._physics_process(1.0 / 60.0)
+	player.touch_buttons = {}
+	check(not player.is_on_floor() and kicks.size() == 1 and bool(kicks[0].get("flying_kick", false)), "airborne melee emits a flying kick")
+	player.command.disconnect(on_attack)
+	for i in 50:
+		player._physics_process(1.0 / 60.0)
+	player.touch_buttons = {"just_crouch": true}
+	player._physics_process(1.0 / 60.0)
+	player.touch_buttons = {}
+	check(player.crouched and not player.prone, "crouch toggles on")
+	check(player.body_height() < 1.35 and player.body_height() > 0.9, "crouch shrinks the capsule (%.2f)" % player.body_height())
+	check(absf(player.visual.scale.y - 1.0) < 0.02, "crouch does not squash the model")
+	for i in 12:
+		player._physics_process(1.0 / 60.0)
+	check(player.visual.stance_name() == "crouch", "crouch uses a pose")
+	player.touch_buttons = {"just_crouch": true}
+	player._physics_process(1.0 / 60.0)
+	player.touch_buttons = {}
+	check(player.prone and player.body_height() < 0.7, "second crouch press goes prone (%.2f)" % player.body_height())
+	for i in 12:
+		player._physics_process(1.0 / 60.0)
+	check(player.visual.stance_name() == "prone" and player.visual.current == "Lie_Idle", "prone plays the lie pose")
+	player.touch_buttons = {"just_crouch": true}
+	player._physics_process(1.0 / 60.0)
+	player.touch_buttons = {}
+	check(not player.crouched and not player.prone and player.body_height() > 1.6, "third press stands back up")
+	player.touch_buttons = {"crouch": true, "just_crouch": true}
+	player._physics_process(1.0 / 60.0)
+	player.touch_buttons = {"crouch": true}
+	for i in 40:
+		player._physics_process(1.0 / 60.0)
+	check(player.prone, "holding crouch lies down")
+	var car := VehicleActor.new()
+	app.traffic.add_child(car)
+	car.setup("qa-flat-road", 1, 0, 11)
+	car.position = Vector3(2.75, VehicleActor.road_height(), 0.0)
+	var car_y := car.position.y
+	for i in 40:
+		car._physics_process(1.0 / 60.0)
+	check(absf(car.position.y - car_y) < 0.0001 and absf(car_y + VehicleActor.CONTACT_Y - ForestWorld.ROAD_SURFACE_Y) < 0.001, "vehicles stay on the flat road")
+	car.queue_free()
+	player.touch_buttons = {"just_crouch": true}
+	player._physics_process(1.0 / 60.0)
+	player.global_position = home
+	player.velocity = Vector3.ZERO
+	player.yaw = home_yaw
+	player.touch_move = Vector2.ZERO
+	player.touch_buttons = {}
+	player._crouch_hold = 0.0
+	player._kick_left = 0.0
+	player.crouched = false
+	player.prone = false
+	player._apply_capsule()
+	player.visual.set_stance(false, false, 1.0)
+	player.collision_mask = mask
+
+
+func _ground_y(from: Vector3) -> float:
+	var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 16.0, 1)
+	var hit := app.get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty(): return -999.0
+	return hit.position.y
+
+
+func _capsule_clear(from: Vector3, to: Vector3) -> bool:
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.34
+	shape.height = 1.75
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = shape
+	params.transform = Transform3D(Basis.IDENTITY, from)
+	params.collision_mask = 1
+	params.motion = to - from
+	var fraction: PackedFloat32Array = app.get_world_3d().direct_space_state.cast_motion(params)
+	return fraction.size() == 2 and fraction[0] > 0.98
 
 
 func _raw_meat_count() -> int:
