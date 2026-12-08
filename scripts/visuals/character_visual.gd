@@ -15,6 +15,9 @@ const MODELS := {
 }
 
 var model: Node3D
+## Imported glTF models face +Z; gameplay code treats -Z of this node as forward.
+## The facing pivot turns every model 180 degrees so forward movement shows the face.
+var facing: Node3D
 var player: AnimationPlayer
 var current := ""
 var kind := ""
@@ -30,12 +33,16 @@ func build(p_kind: String) -> void:
 	target_height = {"werewolf": 2.35, "witch": 2.0, "deer": 1.55, "rabbit": 0.55, "boar": 0.9}.get(kind, 1.8)
 	var packed := load(MODELS.get(kind, MODELS["male"])) as PackedScene
 	model = packed.instantiate() as Node3D
-	add_child(model)
+	facing = Node3D.new()
+	facing.name = "Facing"
+	add_child(facing)
+	facing.add_child(model)
 	_filter_accessories(model)
 	if str(MODELS.get(kind, "")).contains("/kenney/"):
 		_apply_kenney_material(model)
 	player = _find_animation_player(model)
 	_normalize()
+	facing.rotation.y = PI
 	if kind in ["male", "female"]: equip_weapon("knife")
 
 

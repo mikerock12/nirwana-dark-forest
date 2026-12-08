@@ -140,27 +140,46 @@ func _touch() -> void:
 	var touch := app.ui.touch
 	touch.visible = true
 	touch._ready()
-	var positions: Dictionary = touch._button_positions()
+	var positions: Dictionary = touch.button_positions()
 	var left := Vector2(touch.size.x * 0.14, touch.size.y * 0.72)
-	var right := Vector2(touch.size.x * 0.84, touch.size.y * 0.72)
+	var right := Vector2(touch.size.x * 0.62, touch.size.y * 0.38)
+	for action in positions:
+		check(Rect2(Vector2.ZERO, touch.size).has_point(positions[action]), "touch button on screen: " + action)
+		check(touch._hit_button(positions[action]) == action, "touch button reachable: " + action)
 	_touch_event(touch, 1, left, true)
 	_drag_event(touch, 1, left + Vector2(48, 0))
 	_touch_event(touch, 2, right, true)
 	_drag_event(touch, 2, right + Vector2(-40, 20))
 	_touch_event(touch, 3, positions["attack"], true)
 	check(touch.move.x > 0.5, "left analog moves")
-	check(touch.consume_look().length() > 0.5, "right analog camera")
+	check(not touch.sprinting, "partial push walks")
+	var look := touch.consume_look()
+	check(look.length() > 0.5 and look.x < 0.0, "right swipe camera")
 	check(touch.buttons.get("attack", false), "simultaneous attack")
+	_drag_event(touch, 3, positions["attack"] + Vector2(30, -12))
+	check(touch.consume_look().x > 20.0, "attack finger steers camera")
+	_drag_event(touch, 1, left + Vector2(200, 0))
+	check(touch.sprinting and touch.move.length() > 0.9, "full push sprints")
 	_touch_event(touch, 1, left, false)
-	check(touch.move == Vector2.ZERO and touch.buttons.get("attack", false), "independent finger release")
+	check(touch.move == Vector2.ZERO and not touch.sprinting and touch.buttons.get("attack", false), "independent finger release")
 	_touch_event(touch, 2, right, false)
 	_touch_event(touch, 3, positions["attack"], false)
 	check(touch.consume_look() == Vector2.ZERO and not touch.buttons.get("attack", false), "touch release")
 	touch.buttons["just_attack"] = false
+	_touch_event(touch, 5, positions["aim"], true)
+	_touch_event(touch, 5, positions["aim"], false)
+	check(touch.buttons.get("aim", false), "aim toggles on")
+	_touch_event(touch, 5, positions["aim"], true)
+	_touch_event(touch, 5, positions["aim"], false)
+	check(not touch.buttons.get("aim", false), "aim toggles off")
+	_touch_event(touch, 6, positions["weapon_next"], true)
+	check(touch.buttons.get("just_weapon_next", false), "weapon switch button")
+	_touch_event(touch, 6, positions["weapon_next"], false)
+	touch.buttons.clear()
 	var previous_scale := root.content_scale_size
 	root.content_scale_size = Vector2i(640, 360)
 	touch.size = Vector2(640, 360)
-	var scaled_attack: Vector2 = touch._button_positions()["attack"]
+	var scaled_attack: Vector2 = touch.button_positions()["attack"]
 	_touch_event(touch, 4, scaled_attack, true)
 	check(touch.buttons.get("attack", false), "scaled screen touch coordinates")
 	_touch_event(touch, 4, scaled_attack, false)
@@ -168,10 +187,21 @@ func _touch() -> void:
 	root.content_scale_size = previous_scale
 	touch.size = root.get_visible_rect().size
 	var local_player: SurvivorController = app.controllers["host"]
+	var yaw_before := local_player.yaw
+	local_player.touch_look = Vector2(-100, 0)
+	local_player._physics_process(1.0 / 60.0)
+	check(local_player.yaw > yaw_before + 0.3, "touch swipe rotates camera without mouse capture")
 	local_player.touch_buttons = {"just_inventory": true, "just_pause": true}
 	var ui_input := local_player._read_input(0.016)
 	check(local_player.touch_buttons.get("just_inventory", false) and local_player.touch_buttons.get("just_pause", false) and not ui_input["just"].has("inventory") and not ui_input["just"].has("pause"), "ui actions preserved for interface")
 	local_player.touch_buttons = {}
+	local_player.touch_move = Vector2(0, -1)
+	local_player.yaw = 0.0
+	for i in 20: local_player._physics_process(1.0 / 60.0)
+	var forward := -local_player.visual.global_basis.z
+	var face := local_player.visual.facing.global_basis.z
+	check(forward.z < -0.9 and face.z < -0.9, "survivor faces where it walks")
+	local_player.touch_move = Vector2.ZERO
 
 
 func _touch_event(touch: TouchControls, index: int, position: Vector2, pressed: bool) -> void:

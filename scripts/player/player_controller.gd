@@ -27,6 +27,13 @@ var reduce_shake := false
 var touch_move := Vector2.ZERO
 var touch_look := Vector2.ZERO
 var touch_buttons: Dictionary = {}
+## Touch camera: radians per swipe pixel multiplier (settings "touch_look").
+var touch_sensitivity := 1.0
+var touch_mode := false
+var aim_assist := true
+const WEAPON_ORDER := ["knife", "machete", "pistol", "shotgun", "rifle"]
+const TOUCH_YAW_PER_PIXEL := 0.0062
+const TOUCH_PITCH_PER_PIXEL := 0.0046
 var yaw := 0.0
 var pitch := -0.18
 var dodge_left := 0.0
@@ -111,9 +118,11 @@ func _physics_process(delta: float) -> void:
 		return
 	var input := _read_input(delta)
 	_last_input = input
-	if is_local and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= touch_look.x * delta * 2.2
-		pitch = clampf(pitch - touch_look.y * delta * 2.2, -1.1, 1.15)
+	if is_local and touch_look != Vector2.ZERO:
+		# Swipe-to-look works regardless of mouse mode (Android never captures the mouse).
+		var scale := touch_sensitivity * (0.55 if aiming else 1.0)
+		yaw -= touch_look.x * TOUCH_YAW_PER_PIXEL * scale
+		pitch = clampf(pitch - touch_look.y * TOUCH_PITCH_PER_PIXEL * scale, -1.1, 1.15)
 		touch_look = Vector2.ZERO
 	if pivot:
 		pivot.rotation = Vector3(pitch, yaw, 0)
@@ -188,16 +197,55 @@ func _handle_commands(input: Dictionary) -> void:
 				if camera:
 					origin = camera.global_position
 					direction = -camera.global_basis.z
+				if touch_mode and aim_assist:
+					direction = _assisted_direction(origin, direction)
+				# Face the shot so the character never attacks with its back turned.
+				visual.rotation.y = atan2(-direction.x, -direction.z)
 				command.emit(player_id, "attack", {"weapon": equipped, "origin": origin, "direction": direction})
 			"reload": command.emit(player_id, "reload", {"weapon": equipped})
 			"interact": command.emit(player_id, "interact", {})
-			"flashlight": flashlight.visible = not flashlight.visible
+			"flashlight":
+				flashlight.visible = not flashlight.visible
+				command.emit(player_id, "flashlight_toggled", {})
 			"slot_1": equip("knife")
 			"slot_2": equip("pistol")
 			"slot_3": equip("shotgun")
 			"slot_4": equip("rifle")
+			"weapon_next":
+				var previous := equipped
+				equip(next_weapon())
+				if equipped != previous: command.emit(player_id, "weapon_switched", {})
 			"ping": command.emit(player_id, "ping", {"position": global_position})
 			"heal": command.emit(player_id, "heal", {})
+
+
+func next_weapon() -> String:
+	if session == null or not session.players.has(player_id): return equipped
+	var inventory: InventoryModel = session.players[player_id].inventory
+	var start := WEAPON_ORDER.find(equipped)
+	for step in range(1, WEAPON_ORDER.size() + 1):
+		var candidate: String = WEAPON_ORDER[(start + step) % WEAPON_ORDER.size()]
+		if inventory.count_item(candidate) > 0: return candidate
+	return equipped
+
+
+## Light touch aim assist: bends the shot toward the closest living enemy inside a narrow cone.
+func _assisted_direction(origin: Vector3, direction: Vector3) -> Vector3:
+	var melee: bool = session != null and str(session.weapons.get(equipped, {}).get("kind", "melee")) == "melee"
+	var max_angle := deg_to_rad(32.0 if melee else 9.0)
+	var max_range := 4.5 if melee else 48.0
+	var best := direction
+	var best_angle := max_angle
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if not node is EnemyActor or node.state == "dead": continue
+		var target: Vector3 = node.global_position + Vector3.UP * 1.1
+		if global_position.distance_to(node.global_position) > max_range: continue
+		var to_target := (target - origin).normalized()
+		var angle := direction.angle_to(to_target)
+		if angle < best_angle:
+			best_angle = angle
+			best = to_target
+	return best
 
 
 func equip(weapon_id: String) -> void:

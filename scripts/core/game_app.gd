@@ -27,24 +27,33 @@ var _capture_path := ""
 var _network_message := ""
 var _host_lost_msec := 0
 var _last_items_signature := ""
+const ITEM_SOUNDS := {"medkit": "medkit", "bandage": "bandage", "water": "drink", "fruit": "eat", "canned_food": "eat", "cooked_meat": "eat", "raw_meat": "eat"}
+const MONSTER_TINT := {"zombie": Color("7fd36b"), "vampire": Color("ff3048"), "witch": Color("b46bff"), "werewolf": Color("ffb347")}
+var _enemy_audio: Dictionary = {}
+var _animal_states: Dictionary = {}
+var _step_distance: Dictionary = {}
+var _step_last: Dictionary = {}
+var _player_hp: Dictionary = {}
 
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
-	InputBindings.configure()
+	InputBindings.configure({}, InputBindings.is_touch_device())
 	settings = SettingsStore.new()
 	add_child(settings)
 	settings.apply()
-	InputBindings.configure(settings.values.get("key_bindings", {}))
+	InputBindings.configure(settings.values.get("key_bindings", {}), InputBindings.is_touch_device())
 	history = HistoryStore.new()
 	add_child(history)
 	audio = AudioDirector.new()
 	add_child(audio)
+	settings.apply()
 	network = NetworkSession.new()
 	add_child(network)
 	ui = GameUI.new()
 	ui.settings = settings.values
 	ui.history = history
+	ui.audio = audio
 	add_child(ui)
 	_connect_ui()
 	_connect_network()
@@ -136,6 +145,11 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 	world = ForestWorld.new()
 	add_child(world)
 	world.build(seed_value, settings.values["quality"])
+	for fire in world.fire_positions:
+		var emitter := Node3D.new()
+		world.add_child(emitter)
+		emitter.global_position = fire + Vector3.UP * 0.4
+		audio.attach_loop(emitter, "fire", 2.0, 22.0)
 	environment = EnvironmentDirector.new()
 	add_child(environment)
 	environment.build(world, settings.values["quality"], settings.values["reduce_flashes"])
@@ -160,9 +174,18 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 		controller.fov = settings.values["fov"]
 		controller.camera_smoothing = settings.values["camera_smoothing"]
 		controller.reduce_shake = settings.values["reduce_shake"]
+		controller.touch_mode = InputBindings.is_touch_device()
+		controller.touch_sensitivity = settings.values["touch_look"]
+		controller.aim_assist = settings.values["aim_assist"]
 		controller.command.connect(_on_player_command)
 		controllers[id] = controller
 		index += 1
+	_enemy_audio.clear()
+	_animal_states.clear()
+	_step_distance.clear()
+	_step_last.clear()
+	_player_hp.clear()
+	audio.play_ui("ui_start", -6.0)
 	spawns.configure(session, world, controllers.values())
 	traffic.players = controllers.values()
 	for i in 7: spawns._spawn_enemy()
@@ -217,7 +240,12 @@ func _process(delta: float) -> void:
 		camera_position = controllers[local_id].camera.global_position
 	if environment: environment.update_from_clock(session.clock, delta, camera_position)
 	if traffic: traffic.set_night(session.clock.is_night())
-	if audio: audio.update_climate(session.clock, delta)
+	if audio and not session.ended:
+		var danger := _update_creature_audio(camera_position, delta)
+		audio.update_world(session.clock, delta, danger)
+		_update_footsteps(delta)
+		_update_player_feedback()
+		_update_vehicle_audio()
 	_update_spectator(delta)
 	_update_prompt()
 	if is_instance_valid(ui.hud) and not get_tree().paused:
@@ -236,17 +264,23 @@ func _update_prompt() -> void:
 	var actor: SurvivorController = controllers[local_id]
 	ui.hud.prompt = ""
 	var best := 2.6
+	var touch := InputBindings.is_touch_device()
 	for id in session.items:
 		var item: Dictionary = session.items[id]
 		var distance := actor.global_position.distance_to(item["position"])
 		if distance < best:
 			best = distance
-			ui.hud.prompt = "E / PEGAR · %s ×%d" % [session.catalog[item["item_id"]]["name"], int(item["count"])]
+			ui.hud.prompt = "%s · %s ×%d" % ["PEGAR" if touch else "E / PEGAR", session.catalog[item["item_id"]]["name"], int(item["count"])]
+	if is_instance_valid(ui.touch): ui.touch.interact_available = best < 2.6
 	if world.near_fire(actor.global_position): ui.hud.prompt += "\nFogueira: inventário permite preparar carne"
 
 
 func _on_player_command(player_id: String, action: String, payload: Dictionary) -> void:
 	if player_id != local_id: return
+	if action in ["flashlight_toggled", "weapon_switched"]:
+		if controllers.has(player_id):
+			audio.play_at("flashlight" if action == "flashlight_toggled" else "pickup_weapon", controllers[player_id].global_position, -6.0, 12.0)
+		return
 	if network.role == "client":
 		network.send_event(action, payload)
 	else:
@@ -267,38 +301,51 @@ func _execute_command(player_id: String, action: String, payload: Dictionary) ->
 	match action:
 		"attack": _perform_attack(actor, payload)
 		"reload":
-			if session.begin_reload(player_id, str(payload.get("weapon", actor.equipped))):
+			var reload_weapon := str(payload.get("weapon", actor.equipped))
+			if session.begin_reload(player_id, reload_weapon):
 				actor.visual.action("reload")
-				_present_reliable_event("reload", {"player_id": player_id})
+				audio.play_at("reload_shotgun" if reload_weapon == "shotgun" else "reload", actor.global_position, -3.0, 25.0)
+				_present_reliable_event("reload", {"player_id": player_id, "weapon": reload_weapon})
 		"interact": _interact(actor)
 		"heal": _heal(actor)
 		"consume":
 			var item := str(payload.get("item", ""))
 			if session.consume_item(player_id, item):
-				audio.play_at("heal", actor.global_position)
+				actor.visual.action("heal")
+				_item_feedback(actor, item)
 		"cook":
-			if session.cook(player_id, world.near_fire(actor.global_position)): audio.play_at("heal", actor.global_position)
+			if session.cook(player_id, world.near_fire(actor.global_position)):
+				audio.play_at("cook", actor.global_position, 0.0, 25.0)
+				Vfx.sparkle(self, actor.global_position, Color("ffb25a"), 14)
 		"drop":
 			var item := str(payload.get("item", ""))
 			var count := clampi(int(payload.get("count", 1)), 1, 99)
 			var pos := actor.global_position - actor.visual.global_basis.z * 1.2
 			pos.y = world.height_at(pos.x, pos.z)
 			var id := session.drop_item(player_id, item, count, pos)
-			if id != "": _create_pickup(id)
+			if id != "":
+				_create_pickup(id)
+				audio.play_at("drop", pos, -2.0, 20.0)
 		"ping":
+			audio.play_at("ping", actor.global_position, -4.0, 90.0)
 			ui.hud.notify("%s marcou uma posição." % session.players[player_id].display_name)
 
 
 func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 	var weapon_id := str(payload.get("weapon", actor.equipped))
 	var weapon := session.attack(actor.player_id, weapon_id)
-	if weapon.is_empty(): return
+	if weapon.is_empty():
+		var info: Dictionary = session.weapons.get(weapon_id, {})
+		if info.get("kind") == "firearm" and int(session.players[actor.player_id].inventory.magazines.get(weapon_id, 0)) <= 0:
+			audio.play_at("dry_fire", actor.global_position, -2.0, 15.0)
+		return
 	actor.visual.action("shoot" if weapon["kind"] == "firearm" else "attack")
 	var origin := actor.global_position + Vector3.UP * 1.4
 	var direction := -actor.visual.global_basis.z
 	var requested: Variant = payload.get("direction", direction)
 	if requested is Vector3 and is_finite(requested.x) and is_finite(requested.y) and is_finite(requested.z) and requested.length_squared() > 0.1:
 		direction = requested.normalized()
+		actor.visual.rotation.y = atan2(-direction.x, -direction.z)
 	var any_hit := false
 	if weapon["kind"] == "firearm":
 		var pellets := int(weapon.get("pellets", 1))
@@ -313,9 +360,14 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 			var query := PhysicsRayQueryParameters3D.create(origin, origin + shot * float(weapon["range"]), mask)
 			query.exclude = [actor.get_rid()]
 			var hit := get_world_3d().direct_space_state.intersect_ray(query)
-			if not hit.is_empty(): any_hit = _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false) or any_hit
+			if not hit.is_empty():
+				var landed := _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false)
+				any_hit = landed or any_hit
+				if i < 3: Vfx.impact(self, hit["position"], hit.get("normal", Vector3.UP), landed, settings.values["reduced_blood"])
+				if landed and i == 0: audio.play_at("hit", hit["position"], -4.0, 30.0)
 		spawns.alert(actor.global_position, float(weapon["noise"]))
-		audio.play_at(weapon_id, actor.global_position)
+		audio.play_at(weapon_id, actor.global_position, 0.0, 120.0, 0.04)
+		Vfx.muzzle_flash(self, origin, direction)
 	else:
 		var shape := SphereShape3D.new()
 		shape.radius = 0.9
@@ -326,8 +378,13 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 		query.exclude = [actor.get_rid()]
 		var hits := get_world_3d().direct_space_state.intersect_shape(query, 8)
 		for hit in hits:
-			any_hit = _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false) or any_hit
-		audio.play_at("melee", actor.global_position)
+			var landed := _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false)
+			any_hit = landed or any_hit
+			if landed:
+				var body: Node3D = hit.get("collider")
+				Vfx.impact(self, body.global_position + Vector3.UP * 1.1, -direction, true, settings.values["reduced_blood"])
+		audio.play_at("melee", actor.global_position, -2.0, 25.0)
+		if any_hit: audio.play_at("hit", actor.global_position + direction, -1.0, 30.0)
 	if weapon["kind"] == "firearm" and any_hit: session.score.statistics[actor.player_id]["hits"] += 1
 	_present_reliable_event("attack", {"player_id": actor.player_id, "weapon": weapon_id})
 
@@ -355,9 +412,13 @@ func _present_event(event: String, data: Dictionary) -> void:
 	var actor: SurvivorController = controllers[id]
 	if event == "attack":
 		var weapon := str(data.get("weapon", "knife"))
-		actor.visual.action("shoot" if session.weapons.get(weapon, {}).get("kind") == "firearm" else "attack")
-		audio.play_at(weapon, actor.global_position)
-	elif event == "reload": actor.visual.action("reload")
+		var firearm: bool = session.weapons.get(weapon, {}).get("kind") == "firearm"
+		actor.visual.action("shoot" if firearm else "attack")
+		audio.play_at(weapon if firearm else "melee", actor.global_position, 0.0, 120.0 if firearm else 25.0, 0.04)
+		if firearm: Vfx.muzzle_flash(self, actor.global_position + Vector3.UP * 1.4, -actor.visual.global_basis.z)
+	elif event == "reload":
+		actor.visual.action("reload")
+		audio.play_at("reload_shotgun" if str(data.get("weapon", "")) == "shotgun" else "reload", actor.global_position, -3.0, 25.0)
 
 
 func _interact(actor: SurvivorController) -> void:
@@ -375,7 +436,11 @@ func _interact(actor: SurvivorController) -> void:
 		pickups.erase(selected)
 		actor.visual.action("interact")
 		if session.weapons.has(item_type): actor.equip(item_type)
-		audio.play_at("pickup", actor.global_position)
+		var sound := "pickup"
+		if session.weapons.has(item_type): sound = "pickup_weapon"
+		elif item_type.begins_with("ammo"): sound = "pickup_ammo"
+		audio.play_at(sound, actor.global_position, -2.0, 20.0)
+		Vfx.sparkle(self, actor.global_position, Color("ffd479"), 14)
 
 
 func _heal(actor: SurvivorController) -> void:
@@ -385,7 +450,7 @@ func _heal(actor: SurvivorController) -> void:
 	for item in choices:
 		if state.inventory.count_item(item) > 0 and session.consume_item(actor.player_id, item):
 			actor.visual.action("heal")
-			audio.play_at("heal", actor.global_position)
+			_item_feedback(actor, item)
 			return
 	ui.hud.notify("Nenhum alimento ou medicamento disponível.")
 
@@ -420,6 +485,130 @@ func _create_hazard(pos: Vector3, _radius: float, remaining: float) -> void:
 	add_child(visual)
 
 
+func _item_feedback(actor: SurvivorController, item_id: String) -> void:
+	audio.play_at(ITEM_SOUNDS.get(item_id, "eat"), actor.global_position, -1.0, 18.0)
+	if item_id in ["medkit", "bandage"]:
+		audio.play_at("heal", actor.global_position, -7.0, 18.0)
+		Vfx.sparkle(self, actor.global_position, Color("7dff9a"), 28)
+	else:
+		Vfx.sparkle(self, actor.global_position, Color("ffe08a"), 12)
+
+
+func _end_match_audio() -> void:
+	audio.leave_world()
+	audio.set_low_health(0.0)
+	audio.play_ui("sting_gameover", -3.0)
+	audio.play_music("results", 3.0)
+
+
+static func _family(enemy_type: String) -> String:
+	for family in ["zombie", "vampire", "witch", "werewolf"]:
+		if enemy_type.begins_with(family): return family
+	return "zombie"
+
+
+## Monster voices (idle growls, alert screams, pain, death) and the danger level for music.
+func _update_creature_audio(listener: Vector3, delta: float) -> float:
+	if spawns == null: return 0.0
+	var danger := 0.0
+	var seen: Dictionary = {}
+	for id in spawns.enemies:
+		var enemy: EnemyActor = spawns.enemies[id]
+		if not is_instance_valid(enemy): continue
+		seen[id] = true
+		var family := _family(enemy.enemy_type)
+		var info: Dictionary = _enemy_audio.get(id, {"state": enemy.state, "hp": enemy.hp, "next": randf_range(2.0, 9.0)})
+		var pos := enemy.global_position + Vector3.UP * 1.2
+		var distance := listener.distance_to(enemy.global_position)
+		var hunting: bool = enemy.state in ["chase", "telegraph"]
+		if enemy.state == "dead":
+			if info["state"] != "dead":
+				audio.play_at(family + "_death", pos, 2.0, 55.0)
+				Vfx.monster_death(self, enemy.global_position, MONSTER_TINT.get(family, Color.WHITE))
+		else:
+			if enemy.hp < float(info["hp"]) - 0.01:
+				audio.play_at("enemy_hurt" if family != "werewolf" else "werewolf_growl", pos, -2.0, 40.0, 0.12)
+			if hunting and info["state"] in ["idle", "patrol", "investigate"]:
+				var alert: String = {"zombie": "zombie_alert", "vampire": "vampire_screech", "witch": "witch_cackle", "werewolf": "werewolf_howl"}[family]
+				audio.play_at(alert, pos, 1.0, 70.0, 0.08)
+				info["next"] = randf_range(3.0, 6.0)
+			if enemy.state == "telegraph" and info["state"] != "telegraph" and family == "witch":
+				audio.play_at("spell", pos, 0.0, 45.0)
+			info["next"] = float(info["next"]) - delta
+			if float(info["next"]) <= 0.0:
+				info["next"] = randf_range(2.5, 5.0) if hunting else randf_range(6.0, 13.0)
+				if distance < 45.0:
+					var growl: String = {"zombie": "zombie_growl", "vampire": "vampire_hiss", "witch": "witch_cackle", "werewolf": "werewolf_growl"}[family]
+					audio.play_at(growl, pos, -3.0 if hunting else -7.0, 45.0, 0.1)
+			if hunting and distance < 30.0:
+				danger = maxf(danger, 1.0 - distance / 34.0)
+		info["state"] = enemy.state
+		info["hp"] = enemy.hp
+		_enemy_audio[id] = info
+	for id in _enemy_audio.keys():
+		if not seen.has(id): _enemy_audio.erase(id)
+	for id in spawns.animals:
+		var animal: AnimalActor = spawns.animals[id]
+		if not is_instance_valid(animal): continue
+		if animal.state == "dead" and _animal_states.get(id, "") != "dead":
+			audio.play_at("animal_death", animal.global_position + Vector3.UP * 0.5, -2.0, 35.0)
+			Vfx.impact(self, animal.global_position + Vector3.UP * 0.5, Vector3.UP, true, settings.values["reduced_blood"])
+		_animal_states[id] = animal.state
+	return danger
+
+
+func _update_footsteps(delta: float) -> void:
+	if world == null or delta <= 0.0: return
+	for id in controllers:
+		var actor: SurvivorController = controllers[id]
+		if not session.players.has(id) or session.players[id].state != "alive":
+			_step_last.erase(id)
+			continue
+		var pos := actor.global_position
+		var last: Vector3 = _step_last.get(id, pos)
+		_step_last[id] = pos
+		var moved := Vector2(pos.x - last.x, pos.z - last.z).length()
+		if moved > 2.5: continue
+		var speed := moved / delta
+		var travelled: float = float(_step_distance.get(id, 0.0)) + moved
+		var stride := 0.95 if speed > 4.6 else (0.55 if actor.crouched else 0.72)
+		if travelled >= stride:
+			travelled = 0.0
+			var surface := "grass"
+			if world.is_road(pos): surface = "road"
+			elif environment and environment.snow_cover() > 0.4: surface = "snow"
+			audio.play_at("step_" + surface, pos, -13.0 if actor.crouched else (-4.0 if speed > 4.6 else -7.0), 22.0, 0.12)
+		_step_distance[id] = travelled
+
+
+func _update_player_feedback() -> void:
+	for id in session.players:
+		var state: PlayerState = session.players[id]
+		var previous: float = float(_player_hp.get(id, state.hp))
+		_player_hp[id] = state.hp
+		if state.hp < previous - 0.5 and state.state == "alive" and controllers.has(id):
+			var actor: SurvivorController = controllers[id]
+			audio.play_at("player_hurt_" + ("female" if actor.character == "female" else "male"), actor.global_position + Vector3.UP * 1.5, 0.0, 30.0, 0.08)
+			Vfx.impact(self, actor.global_position + Vector3.UP * 1.2, Vector3.UP, true, settings.values["reduced_blood"])
+			if id == local_id and settings.values["haptics"]: Input.vibrate_handheld(70)
+		if id == local_id:
+			audio.set_low_health(clampf((35.0 - state.hp) / 30.0, 0.0, 1.0) if state.state == "alive" else 0.0)
+
+
+func _update_vehicle_audio() -> void:
+	if traffic == null: return
+	var listener: Vector3 = controllers[local_id].global_position if controllers.has(local_id) else Vector3.ZERO
+	for car in traffic.vehicles.values():
+		if not is_instance_valid(car): continue
+		var distance := listener.distance_to(car.global_position)
+		if distance < 18.0 and not car.has_meta("passed"):
+			car.set_meta("passed", true)
+			audio.play_at("car_pass", car.global_position, 2.0, 70.0, 0.05)
+		if distance < 11.0 and not car.has_meta("honked"):
+			car.set_meta("honked", true)
+			audio.play_at("car_horn", car.global_position, 0.0, 80.0)
+
+
 func _on_player_died(player_id: String, cause: String) -> void:
 	var actor: SurvivorController = controllers[player_id]
 	for id in session.items:
@@ -427,8 +616,10 @@ func _on_player_died(player_id: String, cause: String) -> void:
 			session.items[id]["position"] = actor.global_position
 			_create_pickup(id)
 	actor.visual.action("death")
-	audio.play_at("death", actor.global_position)
+	audio.play_at("player_death_" + ("female" if actor.character == "female" else "male"), actor.global_position, 0.0, 50.0)
 	if player_id == local_id:
+		audio.play_ui("sting_life_lost", -4.0)
+		audio.set_low_health(0.0)
 		ui.hud.notify("Você caiu: %s" % cause)
 		if session.players[player_id].state == "eliminated": _enable_spectator()
 
@@ -442,6 +633,8 @@ func _on_respawn(player_id: String) -> void:
 	actor.global_position = world.safe_position(near, 8.0, 18.0)
 	actor.visual.visible = true
 	actor.visual.model.rotation.z = 0
+	audio.play_at("respawn", actor.global_position, -2.0, 30.0)
+	Vfx.sparkle(self, actor.global_position, Color("9fd8ff"), 30)
 	if player_id == local_id and actor.camera:
 		actor.camera.current = true
 		ui.hud.notify("Você retornou. Proteção por 3 s; atacar a cancela.")
@@ -466,6 +659,7 @@ func _update_spectator(delta: float) -> void:
 
 
 func _on_finished(summary: Dictionary) -> void:
+	_end_match_audio()
 	history.append_result(summary)
 	if network.role == "host": network.publish_result(summary)
 	DisplayServer.screen_set_keep_on(false)
@@ -474,6 +668,7 @@ func _on_finished(summary: Dictionary) -> void:
 
 
 func _on_network_result(summary: Dictionary) -> void:
+	_end_match_audio()
 	if session and not session.ended:
 		session.ended = true
 		session.summary = summary.duplicate(true)
@@ -639,6 +834,7 @@ func _return_to_menu() -> void:
 	if session and session.started and not session.ended: session.finish("Partida abandonada", false)
 	network.close()
 	_clear_match()
+	audio.leave_world()
 	DisplayServer.screen_set_keep_on(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	ui.show_menu()
@@ -665,7 +861,7 @@ func _change_setting(key: String, value: Variant) -> void:
 	settings.values = settings.values
 	ui.settings = settings.values
 	settings.apply()
-	InputBindings.configure(settings.values.get("key_bindings", {}))
+	InputBindings.configure(settings.values.get("key_bindings", {}), InputBindings.is_touch_device())
 	if environment:
 		environment.reduce_flashes = settings.values["reduce_flashes"]
 	if is_instance_valid(ui.touch):
@@ -674,9 +870,13 @@ func _change_setting(key: String, value: Variant) -> void:
 		ui.touch.left_handed = settings.values["left_handed"]
 		ui.touch.custom_layout = settings.values["touch_layout"].duplicate(true)
 		ui.touch.queue_redraw()
+	if is_instance_valid(ui.touch):
+		ui.touch.haptics = settings.values["haptics"]
 	for controller in controllers.values():
 		controller.sensitivity = settings.values["mouse_sensitivity"]
 		controller.fov = settings.values["fov"]
+		controller.touch_sensitivity = settings.values["touch_look"]
+		controller.aim_assist = settings.values["aim_assist"]
 
 
 func _notification(what: int) -> void:
@@ -690,6 +890,10 @@ func _notification(what: int) -> void:
 		network.join_game(network.get_meta("last_address"), settings.values["profile_name"], "female", network.reconnect_token)
 
 
+func _exit_tree() -> void:
+	Vfx.release_cache()
+
+
 func _quit_clean() -> void:
 	if audio: audio.stop_all()
 	await get_tree().process_frame
@@ -700,6 +904,9 @@ func _quit_clean() -> void:
 func _read_qa_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture="): _capture_path = arg.trim_prefix("--capture=")
+		if arg.begins_with("--capture-menu="):
+			_capture_menu(arg.trim_prefix("--capture-menu="))
+			return
 	if "--qa-play" not in OS.get_cmdline_user_args() and _capture_path == "": return
 	var rules := MatchRules.defaults()
 	rules["ranked"] = false
@@ -711,6 +918,17 @@ func _read_qa_args() -> void:
 		if arg.begins_with("--qa-weather="): session.clock.force_weather_for_qa(arg.trim_prefix("--qa-weather="))
 	if "--qa-no-fog" in OS.get_cmdline_user_args(): environment.environment.fog_enabled = false
 	if _capture_path != "": _capture.call_deferred()
+
+
+func _capture_menu(path: String) -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--qa-setup": ui.show_setup("solo")
+		if arg == "--qa-settings": ui.show_settings("menu")
+	for i in 150: await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	print("MENU_CAPTURE ", path, " result=", image.save_png(path), " size=", image.get_size())
+	_quit_clean()
 
 
 func _capture() -> void:

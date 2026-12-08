@@ -32,6 +32,7 @@ var has_network_target := false
 func setup(id: String, type_id: String, data: Dictionary, game: GameSession, terrain: ForestWorld, seed_value: int) -> void:
 	entity_id = id
 	enemy_type = type_id
+	add_to_group("enemies")
 	definition = data.duplicate(true)
 	session = game
 	world = terrain

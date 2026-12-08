@@ -64,12 +64,11 @@ func _build_visual() -> void:
 		MeshTools.box(self, Vector3(0.28, 0.17, 0.08), Vector3(x, 0.7, length * 0.5), tail)
 	rotation.y = 0 if direction < 0 else PI
 	var engine := AudioStreamPlayer3D.new()
-	var stream := load("res://assets/audio/engine.wav").duplicate() as AudioStreamWAV
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_end = int(stream.get_length() * stream.mix_rate)
+	var stream := load("res://assets/audio/engine.ogg").duplicate() as AudioStreamOggVorbis
+	stream.loop = true
 	engine.stream = stream
 	engine.bus = "SFX"
-	engine.volume_db = -13
+	engine.volume_db = -4
 	engine.max_distance = 48
 	engine.unit_size = 8
 	add_child(engine)
