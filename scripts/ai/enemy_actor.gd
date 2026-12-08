@@ -60,6 +60,7 @@ func _physics_process(delta: float) -> void:
 	if not is_authority:
 		if has_network_target:
 			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
+		visual.locomotion(state == "telegraph", delta)
 		return
 	if state == "dead":
 		state_time += delta
@@ -126,7 +127,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	if direction.length_squared() > 0.01:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-direction.x, -direction.z), 1.0 - exp(-8.0 * delta))
-	visual.locomotion(clampf(speed / 4.0, 0.0, 1.0), state == "telegraph", delta)
+	visual.locomotion(state == "telegraph", delta)
 
 
 func _choose_target() -> void:
@@ -225,7 +226,7 @@ func apply_snapshot(data: Dictionary) -> void:
 	hp = float(data.get("hp", hp))
 	state = str(data.get("state", state))
 	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
-	visual.locomotion(0.5 if state == "chase" else 0.0, state == "telegraph", 1.0 / 60.0)
+	if state == "dead" and not visual.dead: visual.action("death")
 
 
 func snapshot() -> Dictionary:

@@ -26,13 +26,13 @@ func _build() -> void:
 	elif item_id in ["fruit", "raw_meat", "cooked_meat"]: color = Color("a85242")
 	elif item_id in ["water"]: color = Color("5b9db5")
 	var mat := MeshTools.material(color, 0.55, 0.1)
-	if item_id in ["pistol", "rifle", "shotgun"]:
-		MeshTools.box(self, Vector3(0.16, 0.22, 0.55 if item_id == "pistol" else 1.0), Vector3.ZERO, MeshTools.material(Color("363d40"), 0.25, 0.65))
-		MeshTools.box(self, Vector3(0.10, 0.32, 0.13), Vector3(0, -0.2, 0.12), MeshTools.material(Color("5a3c28"), 0.7))
-	elif item_id in ["knife", "machete"]:
-		var blade := MeshTools.box(self, Vector3(0.05, 0.55, 0.14), Vector3(0, 0.18, 0), MeshTools.material(Color("b8c0bd"), 0.25, 0.75))
-		blade.rotation.z = -0.35
-		MeshTools.box(self, Vector3(0.08, 0.24, 0.1), Vector3(-0.08, -0.16, 0), MeshTools.material(Color("3e3024"), 0.75))
+	if item_id in ["knife", "machete", "bat", "axe", "pistol", "revolver", "smg", "shotgun", "rifle", "hunting_rifle"]:
+		var holder := Node3D.new()
+		add_child(holder)
+		CharacterVisual.build_weapon_model(holder, item_id)
+		holder.scale = Vector3.ONE * 1.5
+		holder.rotation = Vector3(0, 0, PI * 0.5) if item_id in ["knife", "machete", "bat", "axe"] else Vector3.ZERO
+		holder.position.y = 0.05
 	elif item_id in ["raw_meat", "cooked_meat", "fruit"]:
 		MeshTools.sphere(self, 0.24, Vector3.ZERO, mat, Vector3(1.2, 0.65, 0.9))
 	elif item_id == "water":
@@ -54,6 +54,28 @@ func _build() -> void:
 	ring.material_override = glow
 	ring.position.y = -0.18
 	add_child(ring)
+	# Weapons and ammo throw a faint light column so they can be spotted between the trees.
+	var weapon := item_id in ["knife", "machete", "bat", "axe", "pistol", "revolver", "smg", "shotgun", "rifle", "hunting_rifle"]
+	if weapon or item_id.begins_with("ammo"):
+		var beam := MeshInstance3D.new()
+		var column := CylinderMesh.new()
+		column.top_radius = 0.02
+		column.bottom_radius = 0.05 if weapon else 0.04
+		column.height = 3.2 if weapon else 2.0
+		column.radial_segments = 8
+		column.cap_top = false
+		column.cap_bottom = false
+		beam.mesh = column
+		var light := StandardMaterial3D.new()
+		light.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		light.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		light.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		light.albedo_color = Color(1.0, 0.78, 0.35, 0.2) if weapon else Color(0.6, 0.95, 0.5, 0.15)
+		light.cull_mode = BaseMaterial3D.CULL_DISABLED
+		beam.material_override = light
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.position.y = column.height * 0.5 - 0.15
+		add_child(beam)
 
 
 func _process(delta: float) -> void:
