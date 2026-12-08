@@ -896,7 +896,8 @@ func _exit_tree() -> void:
 
 func _quit_clean() -> void:
 	if audio: audio.stop_all()
-	await get_tree().process_frame
+	# Let the audio mixer drop stopped playbacks before the engine shuts down.
+	await get_tree().create_timer(0.25, true, false, true).timeout
 	await get_tree().process_frame
 	get_tree().quit()
 
