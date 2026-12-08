@@ -6,6 +6,11 @@ signal hazard_created(position: Vector3, radius: float, remaining: float)
 
 var session: GameSession
 var world: ForestWorld
+const START_ANIMALS := 22
+const MAX_ANIMALS := 30
+const ANIMAL_INTERVAL := 7.0
+const MEAT := {"deer": 3, "boar": 2, "rabbit": 1}
+
 var definitions: Dictionary = {}
 var enemies: Dictionary = {}
 var animals: Dictionary = {}
@@ -13,7 +18,7 @@ var hazards: Array[Dictionary] = []
 var players: Array = []
 var _rng := RandomNumberGenerator.new()
 var _spawn_left := 1.0
-var _animal_left := 12.0
+var _animal_left := ANIMAL_INTERVAL
 var _enemy_counter := 0
 var _animal_counter := 0
 
@@ -38,8 +43,8 @@ func _physics_process(delta: float) -> void:
 		if session.rules.get("difficulty") == "hard": cap += 5
 		if _living_enemies() < cap: _spawn_enemy()
 	if _animal_left <= 0.0:
-		_animal_left = 18.0
-		if _living_animals() < 16: spawn_animal()
+		_animal_left = ANIMAL_INTERVAL
+		if _living_animals() < MAX_ANIMALS: spawn_animal()
 	_tick_hazards(delta)
 	for id in enemies.keys():
 		if not is_instance_valid(enemies[id]): enemies.erase(id)
@@ -101,7 +106,16 @@ func spawn_animal() -> void:
 	var id := "animal-%d" % _animal_counter
 	var animal := AnimalActor.new()
 	add_child(animal)
-	animal.position = world.safe_position(players[0].global_position, 35.0, 90.0)
+	var focus: Node3D = players[_animal_counter % players.size()]
+	var spot := world.safe_position(focus.global_position, 20.0, 65.0)
+	for attempt in 4:  # prefer appearing out of sight instead of popping in front of the camera
+		var seen := false
+		for player in players:
+			if is_instance_valid(player) and player.camera and player.camera.is_position_in_frustum(spot + Vector3.UP):
+				seen = true
+		if not seen: break
+		spot = world.safe_position(focus.global_position, 20.0, 65.0)
+	animal.position = spot
 	animal.setup(id, species, _rng.randi())
 	animal.threats = players + enemies.values()
 	animal.died.connect(_on_animal_died)
@@ -109,13 +123,13 @@ func spawn_animal() -> void:
 
 
 func _on_enemy_died(enemy: EnemyActor, _environmental: bool) -> void:
-	if _rng.randf() < 0.30:
-		var item: String = ["ammo_9mm", "bandage", "fruit", "ammo_shell"][_rng.randi_range(0, 3)]
-		loot_requested.emit(enemy.global_position, item, 1)
+	if _rng.randf() < 0.38:
+		var item: String = ["ammo_9mm", "bandage", "fruit", "ammo_shell", "ammo_38", "ammo_rifle"][_rng.randi_range(0, 5)]
+		loot_requested.emit(enemy.global_position, item, 6 if item.begins_with("ammo") else 1)
 
 
 func _on_animal_died(animal: AnimalActor) -> void:
-	loot_requested.emit(animal.global_position, "raw_meat", 2 if animal.species == "deer" else 1)
+	loot_requested.emit(animal.global_position, "raw_meat", int(MEAT.get(animal.species, 1)))
 
 
 func alert(position: Vector3, radius: float) -> void:

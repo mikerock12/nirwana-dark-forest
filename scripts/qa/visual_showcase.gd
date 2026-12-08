@@ -12,7 +12,7 @@ func _ready() -> void:
 		add_child(visual)
 		visual.position = Vector3((i - 3) * 2.15, 0.0, 0.0)
 		visual.build(kinds[i])
-		visual.locomotion(0.0, false, 0.0)
+		visual.locomotion(false, 0.0)
 		_label(kinds[i], visual.position)
 	for i in 9:
 		var tree := load("res://assets/models/kenney/pine.glb").instantiate() as Node3D
