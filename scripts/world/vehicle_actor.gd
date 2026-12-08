@@ -18,6 +18,8 @@ const TYPES := [
 	{"id": "grader", "size": Vector3(2.45, 3.0, 8.4), "speed": Vector2(5, 8), "pitch": 0.55, "weight": 4},
 ]
 const PAINTS := [Color("56313a"), Color("294b57"), Color("595b4c"), Color("a32a22"), Color("d9b234"), Color("e5e1d4"), Color("2f6e3e"), Color("1f2a44"), Color("7c8a92"), Color("c4622d")]
+## Every wheel mesh is built with its bottom at this local height. Spawn here so the tyre meets the road slab.
+const CONTACT_Y := 0.04
 
 var entity_id := ""
 var direction := 1
@@ -59,6 +61,10 @@ func dimensions() -> Vector3:
 
 
 ## Lateral lane position: the grader crawls along the shoulder so faster traffic can pass it.
+static func road_height() -> float:
+	return ForestWorld.ROAD_SURFACE_Y - CONTACT_Y
+
+
 static func lane_x(lane: int, model_variant: int) -> float:
 	return lane * (4.75 if TYPES[clampi(model_variant, 0, TYPES.size() - 1)]["id"] == "grader" else 2.75)
 

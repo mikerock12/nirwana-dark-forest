@@ -5,6 +5,18 @@ const MAP_SIZE := 1000.0
 const HALF_SIZE := MAP_SIZE * 0.5
 const ROAD_WIDTH := 12.0
 const CELL_SIZE := 200.0
+## Driving surface. Collision stays on this constant height for the whole road.
+const ROAD_SURFACE_Y := 0.0
+## Flat shoulder just outside the asphalt, a low curb below the driving surface.
+const SHOULDER_Y := -0.22
+const ROAD_SHOULDER_END := 14.0
+## Collision samples inside this |x| are forced to SHOULDER_Y so a coarse terrain
+## triangle cannot slope through the driving slab.
+const ROAD_COLLISION_FLAT := 10.0
+## Cabin pad is wider than the building plus one terrain cell, so every triangle
+## under the floor and the door is exactly the height at the cabin center.
+const CABIN_PAD := 22.0
+const CABIN_BLEND := 40.0
 const CABIN_POINTS := [Vector2(-32, -22), Vector2(48, -45), Vector2(-55, 55), Vector2(-75, -90), Vector2(95, 130), Vector2(-110, 210), Vector2(120, -220), Vector2(-250, -130), Vector2(260, 180)]
 
 var world_seed := 0
@@ -17,7 +29,10 @@ var shelters: Array[AABB] = []
 var fire_positions: Array[Vector3] = []
 var fire_lights: Array[OmniLight3D] = []
 var safe_spawn := Vector3(-25, 0, 10)
+## World-space samples of each cabin door, filled by _cabin. outside/inside are capsule centers.
+var cabin_entries: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
+var _road_visual: Node3D
 var _wood: StandardMaterial3D
 var _roof: StandardMaterial3D
 var _stone: StandardMaterial3D
@@ -41,6 +56,7 @@ func build(seed_value: int, quality: String = "medium") -> void:
 	_build_road()
 	_build_water()
 	_build_vegetation()
+	_build_road_shoulders()
 	_build_undergrowth()
 	_build_cabins()
 	_build_ruins()
@@ -52,22 +68,54 @@ func build(seed_value: int, quality: String = "medium") -> void:
 	safe_spawn.y = height_at(safe_spawn.x, safe_spawn.z) + 0.1
 
 
+## Walkable height: the road slab, the flat shoulder, hills, rivers and cabin pads.
 func height_at(x: float, z: float) -> float:
-	var edge := maxf(absf(x), absf(z))
+	return _with_cabins(x, z, _natural(x, z))
+
+
+func _natural(x: float, z: float) -> float:
+	var ax := absf(x)
+	if ax <= ROAD_WIDTH * 0.5:
+		return ROAD_SURFACE_Y
+	var edge := maxf(ax, absf(z))
 	var cliffs := pow(maxf(0.0, (edge - 455.0) / 45.0), 2.0) * 65.0
 	var hills := noise.get_noise_2d(x, z) * 12.0 + sin(x * 0.018) * cos(z * 0.014) * 3.0
-	var road_flat := smoothstep(7.0, 20.0, absf(x))
-	var river_left := absf(x - (-175.0 + sin(z * 0.012) * 10.0))
-	var river_right := absf(x - (175.0 + sin(z * 0.011) * 10.0))
-	var river := 1.0 - smoothstep(5.0, 15.0, minf(river_left, river_right))
-	# Under the asphalt the ground sits a few centimetres below the road top (-0.02) so it never covers it.
-	var land := lerpf(-0.08, hills, road_flat) + cliffs
+	var land := SHOULDER_Y
+	if ax > ROAD_SHOULDER_END:
+		var t := smoothstep(ROAD_SHOULDER_END, ROAD_SHOULDER_END + 18.0, ax)
+		land = lerpf(SHOULDER_Y, hills + cliffs, t)
+		var river_left := absf(x - (-175.0 + sin(z * 0.012) * 10.0))
+		var river_right := absf(x - (175.0 + sin(z * 0.011) * 10.0))
+		var river := 1.0 - smoothstep(5.0, 15.0, minf(river_left, river_right))
+		land = lerpf(land, -1.8, river)
+	return land
+
+
+func _with_cabins(x: float, z: float, land: float) -> float:
+	var here := Vector2(x, z)
 	for point in CABIN_POINTS:
-		var distance := Vector2(x, z).distance_to(point)
-		if distance < 9.0:
-			var level := noise.get_noise_2d(point.x, point.y) * 12.0 + sin(point.x * 0.018) * cos(point.y * 0.014) * 3.0
-			land = lerpf(land, level, 1.0 - smoothstep(4.0, 9.0, distance))
-	return lerpf(land, -1.8, river)
+		var distance := here.distance_to(point)
+		if distance >= CABIN_BLEND:
+			continue
+		var level := _natural(point.x, point.y)
+		if distance <= CABIN_PAD:
+			return level
+		land = lerpf(level, land, smoothstep(CABIN_PAD, CABIN_BLEND, distance))
+	return land
+
+
+## Terrain collision under the road stays on the shoulder plane. The driving slab is a separate box.
+func collision_height(x: float, z: float) -> float:
+	if absf(x) <= ROAD_COLLISION_FLAT:
+		return SHOULDER_Y
+	return height_at(x, z)
+
+
+## Visual ground under the asphalt is tucked below the slab so it cannot show through.
+func visual_height(x: float, z: float) -> float:
+	if absf(x) <= ROAD_WIDTH * 0.5:
+		return SHOULDER_Y - 0.06
+	return height_at(x, z)
 
 
 func is_road(point: Vector3) -> bool:
@@ -103,6 +151,28 @@ func safe_position(near: Vector3, minimum: float = 12.0, maximum: float = 30.0) 
 
 
 func _build_terrain() -> void:
+	var visual := _terrain_mesh(false)
+	var collision_mesh := _terrain_mesh(true)
+	ground_material = MeshTools.textured(load("res://assets/textures/forest_floor.png"), Color("b4a47e"))
+	ground_material.uv1_scale = Vector3(220, 220, 1)  # one tile every ~4.5 m
+	ground_material.roughness = 0.94
+	ground_material.vertex_color_use_as_albedo = true
+	ground_material.normal_enabled = true
+	ground_material.normal_texture = load("res://assets/textures/forest_floor_normal.png")
+	ground_material.normal_scale = 0.9
+	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var ground := MeshTools.mesh_node(self, visual, ground_material)
+	var body := StaticBody3D.new()
+	body.name = "TerrainCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var collision := CollisionShape3D.new()
+	collision.shape = collision_mesh.create_trimesh_shape()
+	body.add_child(collision)
+	ground.add_child(body)
+
+
+func _terrain_mesh(for_collision: bool) -> ArrayMesh:
 	var resolution := 100
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -116,8 +186,8 @@ func _build_terrain() -> void:
 		for x in resolution + 1:
 			var wx := -HALF_SIZE + float(x) / resolution * MAP_SIZE
 			var wz := -HALF_SIZE + float(z) / resolution * MAP_SIZE
-			vertices.append(Vector3(wx, height_at(wx, wz), wz))
-			# Large-scale patches (moss, bare soil, leaf litter) so the tiled texture does not repeat visibly.
+			var wy := collision_height(wx, wz) if for_collision else visual_height(wx, wz)
+			vertices.append(Vector3(wx, wy, wz))
 			var n := patches.get_noise_2d(wx, wz)
 			var m := noise.get_noise_2d(wz * 1.7, wx * 1.7)
 			var patch := Color(1.0, 1.0, 1.0)
@@ -143,37 +213,195 @@ func _build_terrain() -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.regen_normal_maps()
-	ground_material = MeshTools.textured(load("res://assets/textures/forest_floor.png"), Color("b4a47e"))
-	ground_material.uv1_scale = Vector3(220, 220, 1)  # one tile every ~4.5 m
-	ground_material.roughness = 0.94
-	ground_material.vertex_color_use_as_albedo = true
-	ground_material.normal_enabled = true
-	ground_material.normal_texture = load("res://assets/textures/forest_floor_normal.png")
-	ground_material.normal_scale = 0.9
-	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	var ground := MeshTools.mesh_node(self, mesh, ground_material)
-	var body := StaticBody3D.new()
-	body.collision_layer = 1
-	var collision := CollisionShape3D.new()
-	collision.shape = mesh.create_trimesh_shape()
-	body.add_child(collision)
-	ground.add_child(body)
+	return mesh
 
 
 func _build_road() -> void:
-	MeshTools.box(self, Vector3(ROAD_WIDTH, 0.16, MAP_SIZE), Vector3(0, -0.10, 0), _road, true)
+	_build_road_collision()
+	_road_visual = Node3D.new()
+	_road_visual.name = "RoadVisual"
+	add_child(_road_visual)
+	_build_road_meshes()
 	var line_mat := MeshTools.material(Color("d4bd68"), 0.65)
 	var white := MeshTools.material(Color("c9c9b9"), 0.65)
 	for z in range(-495, 500, 10):
-		MeshTools.box(self, Vector3(0.16, 0.025, 5.2), Vector3(0, 0.005, z), line_mat)
+		MeshTools.box(_road_visual, Vector3(0.12, 0.012, 4.6), Vector3(0, ROAD_SURFACE_Y + 0.008, z), line_mat)
 	for side in [-1.0, 1.0]:
-		MeshTools.box(self, Vector3(0.15, 0.025, MAP_SIZE), Vector3(side * 5.65, 0.006, 0), white)
+		MeshTools.box(_road_visual, Vector3(0.12, 0.012, MAP_SIZE), Vector3(side * 5.65, ROAD_SURFACE_Y + 0.008, 0), white)
 	for z in [-300.0, -100.0, 120.0, 310.0]:
 		for side in [-1.0, 1.0]:
 			var x: float = side * 9.2
 			var y := height_at(x, z)
 			MeshTools.cylinder(self, 0.10, 4.5, Vector3(x, y + 2.25, z), _wood, 8)
 			MeshTools.box(self, Vector3(2.4, 0.8, 0.12), Vector3(x, y + 4.0, z), _wood)
+
+
+## One box. Its top is ROAD_SURFACE_Y everywhere, so vehicles and players never follow visual bumps.
+func _build_road_collision() -> void:
+	var body := StaticBody3D.new()
+	body.name = "RoadCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var thickness := ROAD_SURFACE_Y - (SHOULDER_Y + 0.06)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(ROAD_WIDTH, thickness, MAP_SIZE)
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.position = Vector3(0, ROAD_SURFACE_Y - thickness * 0.5, 0)
+	body.add_child(collision)
+	add_child(body)
+
+
+## Visual asphalt, median pits and the curb face. None of these nodes carry collision.
+func _build_road_meshes() -> void:
+	var y := ROAD_SURFACE_Y
+	var half := ROAD_WIDTH * 0.5
+	var lanes := _surface_builder()
+	# Wheel tracks stay exactly on the driving height: lanes at ±2.75 and the grader at ±4.75.
+	lanes.quad(Vector3(-half, y, -HALF_SIZE), Vector3(-1.55, y, -HALF_SIZE), Vector3(-1.55, y, HALF_SIZE), Vector3(-half, y, HALF_SIZE))
+	lanes.quad(Vector3(1.55, y, -HALF_SIZE), Vector3(half, y, -HALF_SIZE), Vector3(half, y, HALF_SIZE), Vector3(1.55, y, HALF_SIZE))
+	lanes.quad(Vector3(-half, SHOULDER_Y, -HALF_SIZE), Vector3(-half, y, -HALF_SIZE), Vector3(-half, y, HALF_SIZE), Vector3(-half, SHOULDER_Y, HALF_SIZE))
+	lanes.quad(Vector3(half, y, -HALF_SIZE), Vector3(half, SHOULDER_Y, -HALF_SIZE), Vector3(half, SHOULDER_Y, HALF_SIZE), Vector3(half, y, HALF_SIZE))
+	_commit_surface(_road_visual, lanes, _road, "Asphalt")
+	var pits := _surface_builder()
+	var cracks := _surface_builder()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed ^ 0x40ad
+	var z := -HALF_SIZE
+	while z < HALF_SIZE - 0.1:
+		var z2 := minf(z + 8.0, HALF_SIZE)
+		var roll := rng.randf()
+		var pit_y := y - 0.12 if roll < 0.16 else y - rng.randf_range(0.02, 0.055)
+		var inset := rng.randf_range(0.05, 0.35)
+		pits.quad(Vector3(-1.5 + inset, pit_y, z + 0.3), Vector3(1.5 - inset, pit_y, z + 0.25), Vector3(1.5 - inset, pit_y, z2 - 0.3), Vector3(-1.5 + inset, pit_y, z2 - 0.2))
+		if roll > 0.62:
+			var crack_x := rng.randf_range(-1.1, 1.1)
+			cracks.quad(Vector3(crack_x - 0.06, y + 0.01, z + 0.4), Vector3(crack_x + 0.06, y + 0.01, z + 0.4), Vector3(crack_x + 0.18, y + 0.01, z2 - 0.4), Vector3(crack_x - 0.02, y + 0.01, z2 - 0.4))
+		z = z2
+	var pit_mat := MeshTools.material(Color("14171a"), 0.95)
+	var crack_mat := MeshTools.material(Color("0c0e10"), 0.9)
+	_commit_surface(_road_visual, pits, pit_mat, "RoadPits")
+	_commit_surface(_road_visual, cracks, crack_mat, "RoadCracks")
+	var shoulder := _surface_builder()
+	var wave := RandomNumberGenerator.new()
+	wave.seed = world_seed ^ 0x7711
+	z = -HALF_SIZE
+	while z < HALF_SIZE - 0.1:
+		var z2 := minf(z + 6.0, HALF_SIZE)
+		for side in [-1.0, 1.0]:
+			if wave.randf() < 0.22:
+				continue  # gap: grass and rocks show through, still with no collision of their own
+			var inner: float = float(side) * 7.6
+			var outer: float = float(side) * wave.randf_range(10.2, 12.4)
+			var y0 := SHOULDER_Y + wave.randf_range(-0.03, 0.03)
+			var y1 := SHOULDER_Y + wave.randf_range(-0.03, 0.03)
+			var a := Vector3(inner, y0, z)
+			var b := Vector3(outer, y0 + wave.randf_range(-0.02, 0.02), z)
+			var c := Vector3(outer, y1 + wave.randf_range(-0.02, 0.02), z2)
+			var d := Vector3(inner, y1, z2)
+			if side > 0.0:
+				shoulder.quad(a, b, c, d)
+			else:
+				shoulder.quad(b, a, d, c)
+		z = z2
+	var dirt := MeshTools.material(Color("3a4034"), 0.96)
+	_commit_surface(_road_visual, shoulder, dirt, "ShoulderVisual")
+
+
+func _build_road_shoulders() -> void:
+	if _road_visual == null or tree_material == null:
+		return
+	var rock_scene: Node3D = load("res://assets/models/kenney/rocks.glb").instantiate()
+	var rock_mesh := MeshTools.first_mesh(rock_scene).mesh
+	rock_scene.free()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = world_seed ^ 0x51a0
+	var rocks: Array[Transform3D] = []
+	for i in 90:
+		var side := 1.0 if rng.randf() > 0.5 else -1.0
+		var x := side * rng.randf_range(8.4, 12.6)
+		var z := rng.randf_range(-470.0, 470.0)
+		if _near_reserved(x, z):
+			continue
+		var scale_value := rng.randf_range(0.45, 1.35)
+		rocks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, height_at(x, z), z)))
+	_multimesh(rock_mesh, rocks, tree_material, 140.0, _road_visual)
+	var tuft := _grass_blade_mesh()
+	var tufts: Array[Transform3D] = []
+	var grass := MeshTools.material(Color("4d5c38"), 0.98)
+	grass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for i in 240:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var x := side * rng.randf_range(6.4, 11.5)
+		var z := rng.randf_range(-470.0, 470.0)
+		var scale_value := rng.randf_range(0.7, 1.5)
+		tufts.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, height_at(x, z), z)))
+	_multimesh(tuft, tufts, grass, 90.0, _road_visual)
+
+
+func _surface_builder() -> SurfaceBuilder:
+	return SurfaceBuilder.new()
+
+
+func _commit_surface(parent: Node3D, builder: SurfaceBuilder, material: Material, node_name: String) -> void:
+	if builder.vertices.is_empty():
+		return
+	var mat := material.duplicate() as StandardMaterial3D
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var node := MeshTools.mesh_node(parent, builder.to_mesh(), mat)
+	node.name = node_name
+
+
+func _grass_blade_mesh() -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for blade in 2:
+		var right := Vector3(cos(blade * PI * 0.5), 0, sin(blade * PI * 0.5)) * 0.18
+		var base := vertices.size()
+		vertices.append_array(PackedVector3Array([-right, right, right * 0.15 + Vector3.UP * 0.42, -right * 0.15 + Vector3.UP * 0.42]))
+		for i in 4:
+			normals.append(Vector3.UP)
+		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+class SurfaceBuilder extends RefCounted:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+
+	func quad(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
+		var n := (p1 - p0).cross(p3 - p0)
+		if n.y < 0.0:
+			var swap := p1
+			p1 = p3
+			p3 = swap
+		var base := vertices.size()
+		vertices.append_array(PackedVector3Array([p0, p1, p2, p3]))
+		for i in 4:
+			normals.append(Vector3.UP)
+			uvs.append(Vector2(p0.x * 0.05, p0.z * 0.05))
+		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+	func to_mesh() -> ArrayMesh:
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_INDEX] = indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		return mesh
 
 
 func _build_water() -> void:
@@ -236,7 +464,7 @@ func _build_vegetation() -> void:
 	_multimesh(rock_mesh, rocks, tree_material, 180.0)
 
 
-func _multimesh(mesh: Mesh, transforms: Array, material: Material, visibility: float) -> void:
+func _multimesh(mesh: Mesh, transforms: Array, material: Material, visibility: float, parent: Node = null) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -248,7 +476,7 @@ func _multimesh(mesh: Mesh, transforms: Array, material: Material, visibility: f
 	instance.visibility_range_end = visibility
 	instance.visibility_range_end_margin = 25.0
 	instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	add_child(instance)
+	(parent if parent else self).add_child(instance)
 
 
 func _build_undergrowth() -> void:
@@ -298,17 +526,22 @@ func _build_cabins() -> void:
 
 
 func _cabin(at: Vector2, variant: int) -> void:
+	var level := height_at(at.x, at.y)
 	var root := Node3D.new()
-	root.position = Vector3(at.x, height_at(at.x, at.y), at.y)
+	root.position = Vector3(at.x, level, at.y)
 	root.rotation.y = (variant % 4) * PI * 0.5
 	add_child(root)
-	MeshTools.box(root, Vector3(7.4, 0.3, 6.4), Vector3(0, 0.1, 0), _wood, true)
-	MeshTools.box(root, Vector3(7.4, 2.9, 0.25), Vector3(0, 1.6, -3.1), _wood, true)
+	# Planks sit on the leveled pad. They are visual only: the pad itself is the floor,
+	# so the boards cannot form a lip or bury the doorway.
+	MeshTools.box(root, Vector3(7.2, 0.06, 6.2), Vector3(0, 0.0, -0.05), _wood, false)
+	MeshTools.box(root, Vector3(3.3, 0.06, 1.6), Vector3(0, 0.0, 4.15), _wood, false)
+	MeshTools.box(root, Vector3(7.2, 2.85, 0.22), Vector3(0, 1.42, -3.15), _wood, true)
 	for side in [-1.0, 1.0]:
-		MeshTools.box(root, Vector3(0.25, 2.9, 6.4), Vector3(side * 3.55, 1.6, 0), _wood, true)
-	MeshTools.box(root, Vector3(2.2, 2.9, 0.25), Vector3(-2.55, 1.6, 3.1), _wood, true)
-	MeshTools.box(root, Vector3(2.2, 2.9, 0.25), Vector3(2.55, 1.6, 3.1), _wood, true)
-	MeshTools.box(root, Vector3(2.9, 0.5, 0.25), Vector3(0, 2.65, 3.1), _wood, true)
+		MeshTools.box(root, Vector3(0.22, 2.85, 6.2), Vector3(side * 3.55, 1.42, -0.05), _wood, true)
+	# Front wall split around a 3.4 m door. The lintel stays above a standing survivor.
+	MeshTools.box(root, Vector3(1.9, 2.85, 0.22), Vector3(-2.65, 1.42, 3.2), _wood, true)
+	MeshTools.box(root, Vector3(1.9, 2.85, 0.22), Vector3(2.65, 1.42, 3.2), _wood, true)
+	MeshTools.box(root, Vector3(3.4, 0.42, 0.22), Vector3(0, 2.64, 3.2), _wood, true)
 	var roof_mesh := PrismMesh.new()
 	roof_mesh.size = Vector3(8.2, 2.0, 7.2)
 	MeshTools.mesh_node(root, roof_mesh, _roof, Vector3(0, 3.55, 0))
@@ -319,6 +552,11 @@ func _cabin(at: Vector2, variant: int) -> void:
 	MeshTools.box(root, Vector3(0.15, 0.9, 0.15), Vector3(1.7, 0.45, -1.5), _wood, true)
 	var world_center := root.global_position
 	shelters.append(AABB(world_center - Vector3(3.3, 0, 2.8), Vector3(6.6, 3.2, 5.6)))
+	cabin_entries.append({
+		"level": level,
+		"outside": root.global_transform * Vector3(0, 0.95, 5.6),
+		"inside": root.global_transform * Vector3(0, 0.95, 1.0),
+	})
 	var fire := root.global_position + root.basis * Vector3(-1.4, 0.35, -1.1)
 	fire_positions.append(fire)
 	_campfire(fire)

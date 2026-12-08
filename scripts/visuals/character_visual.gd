@@ -53,6 +53,10 @@ var _has_last := false
 var _loco_state := ""
 var _bob := 0.0
 var weapon_model: Node3D
+var _stance: StanceModifier
+var _crouch_blend := 0.0
+var _prone_blend := 0.0
+var _prone_clip := false
 
 
 func build(p_kind: String) -> void:
@@ -74,6 +78,11 @@ func build(p_kind: String) -> void:
 	facing.rotation.y = PI
 	if kind in HUMANOIDS and player:
 		_build_tree()
+		var skeleton := _find_skeleton(model)
+		if skeleton:
+			_stance = StanceModifier.new()
+			skeleton.add_child(_stance)
+			_stance.setup(skeleton)
 	if kind in ["male", "female"]: equip_weapon("knife")
 
 
@@ -275,7 +284,7 @@ func _upper_body_tracks() -> Array:
 
 
 func _set_loco(state: String, scale: float) -> void:
-	if tree == null: return
+	if tree == null or not tree.active: return
 	if state != _loco_state:
 		_loco_state = state
 		current = state
@@ -322,6 +331,15 @@ func _apply_locomotion(aiming: bool, delta: float) -> void:
 
 
 func _humanoid_locomotion(aiming: bool, delta: float) -> void:
+	if _prone_clip:
+		if _stance:
+			_stance.crawl = clampf(ground_speed / 0.9, 0.0, 1.0) if ground_speed > 0.15 else 0.0
+		if player and _action_left <= 0.0 and player.current_animation != "Lie_Idle":
+			current = "Lie_Idle"
+			player.play("Lie_Idle", 0.15)
+		if player and player.current_animation == "Lie_Idle":
+			player.speed_scale = clampf(0.35 + ground_speed * 0.55, 0.35, 1.35)
+		return
 	var strides: Dictionary = STRIDE["witch" if kind == "witch" else "humanoid"]
 	var speed := ground_speed
 	var state := "Idle"
@@ -383,12 +401,61 @@ func animate_state(state: String, _speed: float, _delta: float) -> void:
 		player.play(state, 0.16)
 
 
+## Crouch lowers the hips and bends the knees. Prone plays the lie clip and crawls in place.
+func set_stance(crouching: bool, laying: bool, delta: float) -> void:
+	if dead or kind not in HUMANOIDS:
+		return
+	var target_crouch := 1.0 if crouching and not laying else 0.0
+	var target_prone := 1.0 if laying else 0.0
+	if delta >= 1.0:
+		_crouch_blend = target_crouch
+		_prone_blend = target_prone
+	else:
+		var k := 1.0 - exp(-8.0 * delta)
+		_crouch_blend = lerpf(_crouch_blend, target_crouch, k)
+		_prone_blend = lerpf(_prone_blend, target_prone, k)
+	if facing:
+		# Drop the hips for a crouch. Prone uses the lie clip, whose body sits above the
+		# origin, so the same offset lowers that pose onto the ground.
+		facing.position.y = -0.10 * _crouch_blend - 0.55 * _prone_blend
+	var use_lie := _prone_blend > 0.45 and player != null and player.has_animation("Lie_Idle")
+	if use_lie and not _prone_clip:
+		_prone_clip = true
+		if tree: tree.active = false
+		current = "Lie_Idle"
+		player.play("Lie_Idle", 0.16)
+	elif not use_lie and _prone_clip:
+		_prone_clip = false
+		if player: player.stop()
+		if tree:
+			tree.active = true
+			_loco_state = ""
+	if _stance:
+		_stance.crouch = _crouch_blend
+		if not _prone_clip:
+			_stance.crawl = 0.0
+
+
+func stance_name() -> String:
+	if _prone_clip or _prone_blend > 0.5: return "prone"
+	if _crouch_blend > 0.5: return "crouch"
+	return "stand"
+
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D: return node
+	for child in node.get_children():
+		var found := _find_skeleton(child)
+		if found: return found
+	return null
+
+
 func action(name: String) -> void:
 	if dead and name != "death": return
 	if name == "death":
 		_die()
 		return
-	if tree:
+	if tree and tree.active:
 		var mapped: String = {
 			"attack": "1H_Melee_Attack_Slice_Diagonal",
 			"shoot": "2H_Ranged_Shoot",
@@ -398,6 +465,8 @@ func action(name: String) -> void:
 			"dodge": "Dodge_Forward",
 			"heal": "Use_Item",
 			"spell": "Spellcast_Shoot",
+			"jump": "Jump_Full_Short",
+			"flying_kick": "Unarmed_Melee_Attack_Kick",
 		}.get(name, name)
 		if not player.has_animation(mapped): return
 		var layer := "Upper" if name in UPPER_ACTIONS and (ground_speed > 0.4 or name == "hit") else "Full"
@@ -423,6 +492,15 @@ func action(name: String) -> void:
 
 func _die() -> void:
 	dead = true
+	_prone_clip = false
+	_crouch_blend = 0.0
+	_prone_blend = 0.0
+	if _stance:
+		_stance.crouch = 0.0
+		_stance.crawl = 0.0
+	if facing:
+		facing.position.y = 0.0
+		facing.rotation.x = 0.0
 	if tree:
 		tree.active = false
 	if player:
@@ -446,6 +524,15 @@ func revive() -> void:
 	_has_last = false
 	ground_speed = 0.0
 	_local_velocity = Vector2.ZERO
+	_prone_clip = false
+	_crouch_blend = 0.0
+	_prone_blend = 0.0
+	if facing:
+		facing.position.y = 0.0
+		facing.rotation.x = 0.0
+	if _stance:
+		_stance.crouch = 0.0
+		_stance.crawl = 0.0
 	if model: model.rotation = Vector3.ZERO
 	if tree:
 		if player: player.stop()
@@ -526,3 +613,64 @@ func _find_socket(node: Node) -> Node3D:
 
 func is_playing_action() -> bool:
 	return _action_left > 0.0
+
+
+## Applied after the animation tree so a crouch can bend the knees without scaling the mesh.
+class StanceModifier extends SkeletonModifier3D:
+	var crouch := 0.0
+	var crawl := 0.0
+	var _upper: Array[int] = []
+	var _lower: Array[int] = []
+	var _foot: Array[int] = []
+	var _spine: Array[int] = []
+	var _phase := 0.0
+	var _holding := false
+
+	func setup(skeleton: Skeleton3D) -> void:
+		for i in skeleton.get_bone_count():
+			var bone := skeleton.get_bone_name(i).to_lower()
+			if bone.begins_with("ik") or bone.begins_with("control") or "kneeik" in bone or "heel" in bone or "elbow" in bone:
+				continue
+			if bone.begins_with("upperleg"): _upper.append(i)
+			elif bone.begins_with("lowerleg"): _lower.append(i)
+			elif bone.begins_with("foot"): _foot.append(i)
+			elif bone == "spine" or bone == "chest": _spine.append(i)
+
+	func _process_modification() -> void:
+		var skeleton := get_skeleton()
+		if skeleton == null: return
+		if crouch < 0.02 and crawl < 0.02:
+			if _holding:
+				_clear(skeleton)
+				_holding = false
+			return
+		_holding = true
+		_phase += 0.16
+		for i in _upper.size():
+			var extra := sin(_phase + float(i) * PI) * 0.45 * crawl
+			_bend(skeleton, _upper[i], 1.45 * crouch + extra)
+		for i in _lower.size():
+			var extra := sin(_phase + float(i) * PI + 0.8) * 0.35 * crawl
+			_bend(skeleton, _lower[i], -1.55 * crouch + extra)
+		for i in _foot.size():
+			_bend(skeleton, _foot[i], 0.65 * crouch)
+		for i in _spine.size():
+			_bend(skeleton, _spine[i], 0.22 * crouch)
+
+	func _clear(skeleton: Skeleton3D) -> void:
+		for idx in _upper:
+			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
+		for idx in _lower:
+			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
+		for idx in _foot:
+			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
+		for idx in _spine:
+			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
+
+	func _bend(skeleton: Skeleton3D, idx: int, angle: float) -> void:
+		if absf(angle) < 0.001:
+			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
+			return
+		var pose := skeleton.get_bone_global_pose(idx)
+		pose.basis = pose.basis * Basis(Quaternion(Vector3.RIGHT, angle))
+		skeleton.set_bone_global_pose_override(idx, pose, 1.0, true)

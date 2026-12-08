@@ -587,6 +587,7 @@ func _process(_delta: float) -> void:
 	controller.touch_move = touch.move
 	controller.touch_look += touch.consume_look()
 	controller.touch_buttons = touch.buttons
+	touch.latched = {"crouch": controller.crouched or controller.prone}
 	if game != null:
 		var weapon: Dictionary = game.weapons.get(controller.equipped, {})
 		touch.weapon_label = str(weapon.get("name", "ARMA")).to_upper()
@@ -752,7 +753,7 @@ func show_settings(return_to: String = "menu") -> void:
 	_toggle(box, "Vibração", "haptics")
 	_toggle(box, "Modo canhoto", "left_handed")
 	_text(box, "TECLADO REMAPEÁVEL")
-	for action in ["attack", "reload", "interact", "dodge", "inventory", "pause"]:
+	for action in ["attack", "reload", "interact", "dodge", "jump", "inventory", "pause"]:
 		_button(box, "%s · alterar tecla" % action, func():
 			_remap_action = action
 			_text(box, "Pressione uma tecla para %s" % action)
