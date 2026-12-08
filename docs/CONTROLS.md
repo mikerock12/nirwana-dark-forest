@@ -8,15 +8,15 @@
 | Câmera | Mouse / analógico direito |
 | Atacar/atirar | Botão esquerdo / RT |
 | Mirar | Botão direito / LT |
-| Correr | Shift |
-| Agachar | Ctrl |
+| Correr | Shift / L3 |
+| Agachar | Ctrl / R3 |
 | Esquivar | Alt / A |
 | Recarregar | R / B |
 | Interagir/coletar | E / X |
 | Inventário | Tab / Y |
-| Cura/alimento rápido | H |
-| Armas | 1 faca, 2 pistola, 3 espingarda, 4 rifle |
-| Lanterna | F |
+| Cura/alimento rápido | H / direcional ↑ |
+| Armas | 1 faca, 2 pistola, 3 espingarda, 4 rifle; roda do mouse / direcional → alterna |
+| Lanterna | F / direcional ↓ |
 | Ping | Q |
 | Pausa | Esc / Start |
 
@@ -24,11 +24,13 @@ As ações principais podem ser remapeadas em Configurações. FOV, sensibilidad
 
 ## Android
 
-- Analógico esquerdo semitransparente move; empurrar até a borda ativa sprint.
-- Analógico direito semitransparente controla a câmera continuamente.
-- Botões dedicados: atirar, mira alternável, recarga, coleta, esquiva, sprint, agachar, cura/comida, mochila e menu.
-- Multitouch permite andar, mirar e atacar simultaneamente sem bloquear outro dedo.
-- Tamanho, opacidade, posições e modo canhoto são persistentes. Em Pausa → Personalizar toque, arraste os botões.
+- **Mover:** toque e arraste em qualquer ponto da metade esquerda; o analógico aparece sob o dedo. Empurrar até a borda ativa a corrida (aparece CORRENDO).
+- **Câmera:** arraste o dedo na metade direita. O dedo que segura ATACAR ou MIRAR também gira a câmera, então dá para mirar e atirar ao mesmo tempo. A sensibilidade fica em Configurações → Sensibilidade da câmera no toque.
+- **Polegar direito:** ATACAR (botão grande no canto), MIRAR (alterna), RECARREGAR, ESQUIVAR, TROCAR ARMA (mostra a arma atual), PEGAR (acende quando há item perto) e AGACHAR.
+- **Topo da tela:** LUZ (lanterna), CURAR, MOCHILA e MENU.
+- Mira assistida leve ajuda a acertar monstros próximos ao centro da tela; o personagem se vira para o alvo ao atacar.
+- Multitouch permite andar, girar a câmera, mirar e atacar simultaneamente.
+- Tamanho (70%–150%), opacidade, vibração, posições e modo canhoto são persistentes. Em Pausa → Personalizar toque, arraste os botões e toque em CONCLUIR.
 - O tutorial pode ser reaberto na pausa. Não é necessário teclado físico.
 
 ## Regras importantes

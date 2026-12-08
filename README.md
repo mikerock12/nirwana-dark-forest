@@ -1,6 +1,6 @@
 # Nirwana: Dark Forest
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.1-b45f3c)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.2-b45f3c)
 ![CI](https://github.com/mikerock12/nirwana-dark-forest/actions/workflows/ci.yml/badge.svg)
 ![Windows](https://img.shields.io/badge/Windows-x64-3f6f58)
 ![Android](https://img.shields.io/badge/Android-ARM64-3f6f58)
@@ -10,7 +10,9 @@ Survival horror 3D em terceira pessoa da **Smells Like Tech**, para Windows e An
 
 > Explore uma floresta dinâmica e hostil. Enfrente zumbis, vampiros, bruxas e lobisomens, encontre armas e recursos e sobreviva durante ciclos de dia e noite, mudanças climáticas e diferentes estações do ano. Jogue sozinho ou em cooperativo local via Wi-Fi, inclusive entre Windows e Android, e dispute seus próprios recordes de sobrevivência.
 
-![Partida diurna real](assets/ui/menu_bg.png)
+![Menu principal da versão 1.0.2](docs/media/menu-1-0-2.png)
+
+![Partida diurna com os controles de toque da versão 1.0.2 (captura no Windows com a interface de toque ativada)](docs/media/touch-day-1-0-2.png)
 
 ## Funcionalidades
 
@@ -20,7 +22,8 @@ Survival horror 3D em terceira pessoa da **Smells Like Tech**, para Windows e An
 - Três vidas totais por participante, respawn, espectador, mochila recuperável, HP/stamina/fome.
 - Dia virtual padrão de 24 minutos, oito luas, quatro estações, chuva, tempestade, neblina e neve.
 - Score idempotente, estatísticas, recordes e histórico local exportável.
-- Tutorial PT-BR, remapeamento, gamepad, dois analógicos touch multitouch e controles personalizáveis.
+- Tutorial PT-BR, remapeamento, gamepad e controles de toque multitouch (analógico flutuante, câmera por arrasto, botões em arco para o polegar) personalizáveis.
+- Trilha sonora original por momento (menu, dia, noite, inverno, combate e resultados), efeitos de armas, passos, monstros, itens, clima e fogo.
 - LAN host-authoritative com descoberta UDP, IP manual, reconexão e resultado confirmado.
 
 ## Downloads

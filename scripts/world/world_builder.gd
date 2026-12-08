@@ -14,6 +14,7 @@ var tree_material: StandardMaterial3D
 var grass_material: StandardMaterial3D
 var shelters: Array[AABB] = []
 var fire_positions: Array[Vector3] = []
+var fire_lights: Array[OmniLight3D] = []
 var safe_spawn := Vector3(-25, 0, 10)
 var _rng := RandomNumberGenerator.new()
 var _wood: StandardMaterial3D
@@ -305,17 +306,7 @@ func _campfire(pos: Vector3) -> void:
 	basket.position = pos
 	basket.scale = Vector3.ONE * 2.0
 	_apply_kenney(basket)
-	var light := OmniLight3D.new()
-	light.position = pos + Vector3.UP * 0.8
-	light.light_color = Color("ff9c45")
-	light.light_energy = 2.4
-	light.omni_range = 9
-	add_child(light)
-	var flame := MeshTools.sphere(self, 0.18, pos + Vector3.UP * 0.55, MeshTools.material(Color("ffb14a"), 0.4))
-	var mat := flame.material_override as StandardMaterial3D
-	mat.emission_enabled = true
-	mat.emission = Color("ff6d26")
-	mat.emission_energy_multiplier = 2.5
+	fire_lights.append(Vfx.campfire(self, pos + Vector3.UP * 0.15))
 
 
 func _build_ruins() -> void:
@@ -354,6 +345,14 @@ func _update_ground() -> void:
 	if not ground_material: return
 	var tint: Color = {"spring": Color("a8c78c"), "summer": Color("91a66c"), "autumn": Color("b49b70"), "winter": Color("a5b2ac")}.get(_season, Color("b49b70"))
 	ground_material.albedo_color = tint.lerp(Color("e3e9e7"), _snow_cover * 0.85) * Color(0.38 + _daylight * 0.62, 0.38 + _daylight * 0.62, 0.38 + _daylight * 0.62)
+
+
+## Campfire lights breathe with a cheap two-sine flicker.
+func flicker_fires(time: float) -> void:
+	for i in fire_lights.size():
+		var light := fire_lights[i]
+		if is_instance_valid(light):
+			light.light_energy = 2.1 + sin(time * 13.0 + i * 1.7) * 0.25 + sin(time * 23.0 + i) * 0.18
 
 
 func set_daylight(value: float) -> void:

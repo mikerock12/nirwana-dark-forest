@@ -40,6 +40,9 @@ var _remap_action := ""
 var _remap_button: Button
 var _title_font: Font = load("res://assets/fonts/Cinzel.ttf")
 var _body_font: Font = load("res://assets/fonts/Inter.ttf")
+var audio: AudioDirector
+var _theme: Theme
+var _backdrop: MenuBackdrop
 
 
 func _ready() -> void:
@@ -57,139 +60,396 @@ func _base(dark: bool = true) -> Control:
 		var previous := root
 		remove_child(previous)
 		previous.queue_free()
+	if dark:
+		if not is_instance_valid(_backdrop):
+			_backdrop = MenuBackdrop.new()
+			add_child(_backdrop)
+			move_child(_backdrop, 0)
+		_backdrop.visible = true
+		if not _in_match() and _mode != "results": _music("menu")
+	elif is_instance_valid(_backdrop):
+		_backdrop.visible = false
 	root = Control.new()
+	root.theme = _ui_theme()
 	add_child(root)
 	root.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	root.size = get_viewport().get_visible_rect().size
 	if dark:
-		var background := ColorRect.new()
-		background.color = Color("081310")
-		root.add_child(background)
-		background.set_anchors_preset(Control.PRESET_FULL_RECT)
-		if ResourceLoader.exists("res://assets/ui/menu_bg.png"):
-			var art := TextureRect.new()
-			art.texture = load("res://assets/ui/menu_bg.png")
-			art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-			root.add_child(art)
-			art.set_anchors_preset(Control.PRESET_FULL_RECT)
-			art.modulate = Color(0.7, 0.8, 0.75, 0.55)
-			var shade := ColorRect.new()
-			shade.color = Color(0.02, 0.05, 0.04, 0.66)
-			root.add_child(shade)
-			shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+		var shade := ColorRect.new()
+		shade.color = Color(0.0, 0.02, 0.02, 0.25)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(shade)
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	return root
 
 
-func _box(title: String, width: float = 660.0, scroll: bool = false) -> VBoxContainer:
+func _in_match() -> bool:
+	return game != null and game.started and not game.ended
+
+
+func _music(track: String) -> void:
+	if audio: audio.play_music(track, 2.0)
+
+
+func _touch_ui() -> bool:
+	return InputBindings.is_touch_device()
+
+
+func _box(title: String, width: float = 660.0, _scroll: bool = false) -> VBoxContainer:
+	var view := get_viewport().get_visible_rect().size
+	var panel_width := minf(width, view.x - 32.0)
 	var center := CenterContainer.new()
 	root.add_child(center)
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size.x = width
+	panel.custom_minimum_size.x = panel_width
 	panel.add_theme_stylebox_override("panel", _panel_style())
 	center.add_child(panel)
 	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + side, 24)
+	for side in ["left", "right", "top", "bottom"]: margin.add_theme_constant_override("margin_" + side, 22)
 	panel.add_child(margin)
-	var parent: Container = margin
-	if scroll:
-		var scroller := ScrollContainer.new()
-		scroller.custom_minimum_size = Vector2(width - 50, 540)
-		margin.add_child(scroller)
-		parent = scroller
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(box)
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 10)
+	margin.add_child(outer)
 	var label := Label.new()
 	label.text = title
 	label.add_theme_font_override("font", _title_font)
-	label.add_theme_font_size_override("font_size", 28)
-	label.add_theme_color_override("font_color", Color("e6dcc0"))
+	label.add_theme_font_size_override("font_size", 30)
+	label.add_theme_color_override("font_color", Color("ecdcb4"))
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	label.add_theme_constant_override("shadow_offset_y", 3)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(label)
+	outer.add_child(label)
+	var rule := ColorRect.new()
+	rule.color = Color("a4532b")
+	rule.custom_minimum_size = Vector2(120, 2)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	outer.add_child(rule)
+	# Every screen scrolls when it is taller than the device, so nothing falls off small phones.
+	var scroller := ScrollContainer.new()
+	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroller.custom_minimum_size.x = panel_width - 44.0
+	outer.add_child(scroller)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroller.add_child(box)
+	_fit_scroll(scroller, box, view.y - 150.0)
+	panel.modulate.a = 0.0
+	var tween := panel.create_tween()
+	tween.tween_property(panel, "modulate:a", 1.0, 0.22)
 	return box
+
+
+func _fit_scroll(scroller: ScrollContainer, box: Control, max_height: float) -> void:
+	# Wrapped labels only know their height after one layout pass at the final width.
+	for i in 2:
+		if not is_inside_tree(): return
+		await get_tree().process_frame
+	if not is_instance_valid(scroller) or not is_instance_valid(box): return
+	scroller.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, maxf(160.0, max_height))
 
 
 func _panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.035, 0.075, 0.063, 0.96)
-	style.border_color = Color("52624a")
+	style.bg_color = Color(0.025, 0.05, 0.05, 0.9)
+	style.border_color = Color("6b4a32")
 	style.set_border_width_all(1)
-	style.set_corner_radius_all(10)
-	style.shadow_color = Color(0, 0, 0, 0.5)
-	style.shadow_size = 18
+	style.border_width_top = 3
+	style.set_corner_radius_all(8)
+	style.shadow_color = Color(0, 0, 0, 0.6)
+	style.shadow_size = 24
 	return style
 
 
 func _button(parent: Container, text: String, callback: Callable, disabled: bool = false) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size.y = 42
-	button.add_theme_font_override("font", _body_font)
-	button.add_theme_font_size_override("font_size", 17)
-	button.add_theme_color_override("font_color", Color("ede7d7"))
-	button.add_theme_color_override("font_hover_color", Color("fff3ce"))
-	button.add_theme_stylebox_override("normal", _button_style(Color("182b24")))
-	button.add_theme_stylebox_override("hover", _button_style(Color("3e5740")))
-	button.add_theme_stylebox_override("pressed", _button_style(Color("6b4a32")))
-	button.add_theme_stylebox_override("focus", _button_style(Color("53684d")))
+	button.custom_minimum_size.y = 50 if _touch_ui() else 42
 	button.disabled = disabled
+	button.pressed.connect(_click_sound.bind(text))
 	button.pressed.connect(callback)
+	if not _touch_ui(): button.mouse_entered.connect(_hover_sound)
 	parent.add_child(button)
 	return button
 
 
-func _button_style(color: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.set_corner_radius_all(5)
-	style.content_margin_left = 12
-	style.content_margin_right = 12
-	return style
+func _click_sound(text: String) -> void:
+	if audio == null: return
+	var back := text.begins_with("VOLTAR") or text.begins_with("FECHAR") or text.begins_with("SAIR") or text.begins_with("ABANDONAR")
+	audio.play_ui("ui_back" if back else "ui_click", -4.0)
+
+
+func _hover_sound() -> void:
+	if audio: audio.play_ui("ui_hover", -14.0)
 
 
 func _text(parent: Container, text: String, size_value: int = 16) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_override("font", _body_font)
 	label.add_theme_font_size_override("font_size", size_value)
-	label.add_theme_color_override("font_color", Color("d1d5c8"))
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(label)
 	return label
 
 
+# ------------------------------------------------------------------ theme
+
+func _ui_theme() -> Theme:
+	if _theme: return _theme
+	var t := Theme.new()
+	t.default_font = _body_font
+	t.default_font_size = 18 if _touch_ui() else 17
+	t.set_color("font_color", "Label", Color("d8dccf"))
+	t.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0.55))
+	t.set_constant("shadow_offset_y", "Label", 1)
+	var normal := _style_box(Color(0.06, 0.11, 0.10, 0.92), Color("33493f"))
+	var hover := _style_box(Color(0.15, 0.20, 0.16, 0.97), Color("c98a4b"))
+	var pressed := _style_box(Color(0.42, 0.21, 0.11, 0.97), Color("f0b45a"))
+	var disabled := _style_box(Color(0.05, 0.07, 0.07, 0.6), Color("25332d"))
+	var focus := _style_box(Color(0, 0, 0, 0), Color("f0b45a"))
+	focus.draw_center = false
+	focus.set_border_width_all(2)
+	for type in ["Button", "OptionButton", "MenuButton"]:
+		t.set_stylebox("normal", type, normal)
+		t.set_stylebox("hover", type, hover)
+		t.set_stylebox("pressed", type, pressed)
+		t.set_stylebox("disabled", type, disabled)
+		t.set_stylebox("focus", type, focus)
+		t.set_color("font_color", type, Color("ede7d7"))
+		t.set_color("font_hover_color", type, Color("fff3ce"))
+		t.set_color("font_pressed_color", type, Color.WHITE)
+		t.set_color("font_focus_color", type, Color("fff3ce"))
+		t.set_color("font_disabled_color", type, Color("6d7770"))
+	var flat := _style_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0))
+	flat.content_margin_top = 10
+	flat.content_margin_bottom = 10
+	var flat_hover := _style_box(Color(1, 1, 1, 0.05), Color(0, 0, 0, 0))
+	flat_hover.content_margin_top = 10
+	flat_hover.content_margin_bottom = 10
+	for type in ["CheckButton", "CheckBox"]:
+		t.set_stylebox("normal", type, flat)
+		t.set_stylebox("hover", type, flat_hover)
+		t.set_stylebox("pressed", type, flat)
+		t.set_stylebox("hover_pressed", type, flat_hover)
+		t.set_stylebox("focus", type, focus)
+		t.set_color("font_color", type, Color("d8dccf"))
+		t.set_color("font_hover_color", type, Color("fff3ce"))
+		t.set_color("font_pressed_color", type, Color("f7d9a0"))
+		t.set_color("font_hover_pressed_color", type, Color("fff3ce"))
+	var edit := _style_box(Color(0.02, 0.04, 0.04, 0.95), Color("3e5446"))
+	edit.content_margin_top = 10
+	edit.content_margin_bottom = 10
+	t.set_stylebox("normal", "LineEdit", edit)
+	t.set_stylebox("focus", "LineEdit", _style_box(Color(0.03, 0.06, 0.05, 0.98), Color("f0b45a")))
+	t.set_color("font_color", "LineEdit", Color("f2ecd9"))
+	t.set_color("font_placeholder_color", "LineEdit", Color("7e877f"))
+	t.set_color("caret_color", "LineEdit", Color("f0b45a"))
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("1b2823")
+	track.set_corner_radius_all(4)
+	track.content_margin_top = 4
+	track.content_margin_bottom = 4
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("a4532b")
+	fill.set_corner_radius_all(4)
+	fill.content_margin_top = 4
+	fill.content_margin_bottom = 4
+	var fill_hi := fill.duplicate()
+	fill_hi.bg_color = Color("c96a35")
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", fill)
+	t.set_stylebox("grabber_area_highlight", "HSlider", fill_hi)
+	var knob := _circle_texture(28 if _touch_ui() else 20, Color("f0d9a8"))
+	t.set_icon("grabber", "HSlider", knob)
+	t.set_icon("grabber_highlight", "HSlider", _circle_texture(28 if _touch_ui() else 20, Color("ffe7b8")))
+	var bar := StyleBoxFlat.new()
+	bar.bg_color = Color(0, 0, 0, 0.25)
+	bar.set_corner_radius_all(5)
+	bar.content_margin_left = 5 if _touch_ui() else 3
+	bar.content_margin_right = 5 if _touch_ui() else 3
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color("6b4a32")
+	grab.set_corner_radius_all(5)
+	var grab_hi := grab.duplicate()
+	grab_hi.bg_color = Color("a4532b")
+	t.set_stylebox("scroll", "VScrollBar", bar)
+	t.set_stylebox("grabber", "VScrollBar", grab)
+	t.set_stylebox("grabber_highlight", "VScrollBar", grab_hi)
+	t.set_stylebox("grabber_pressed", "VScrollBar", grab_hi)
+	var list := _style_box(Color(0.02, 0.04, 0.04, 0.9), Color("33493f"))
+	t.set_stylebox("panel", "ItemList", list)
+	t.set_stylebox("selected", "ItemList", _style_box(Color(0.42, 0.21, 0.11, 0.9), Color("f0b45a")))
+	t.set_stylebox("selected_focus", "ItemList", _style_box(Color(0.42, 0.21, 0.11, 0.9), Color("f0b45a")))
+	t.set_stylebox("hovered", "ItemList", _style_box(Color(1, 1, 1, 0.06), Color(0, 0, 0, 0)))
+	t.set_color("font_color", "ItemList", Color("d8dccf"))
+	t.set_constant("v_separation", "ItemList", 12 if _touch_ui() else 6)
+	var popup := _style_box(Color(0.03, 0.06, 0.05, 0.98), Color("6b4a32"))
+	t.set_stylebox("panel", "PopupMenu", popup)
+	t.set_stylebox("hover", "PopupMenu", _style_box(Color(0.42, 0.21, 0.11, 0.9), Color(0, 0, 0, 0)))
+	t.set_color("font_color", "PopupMenu", Color("e6e1d2"))
+	t.set_color("font_hover_color", "PopupMenu", Color.WHITE)
+	t.set_constant("v_separation", "PopupMenu", 16 if _touch_ui() else 8)
+	t.set_stylebox("panel", "PopupPanel", popup)
+	t.set_stylebox("panel", "AcceptDialog", popup)
+	_theme = t
+	return t
+
+
+func _style_box(color: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 14
+	style.content_margin_right = 14
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	return style
+
+
+func _circle_texture(diameter: int, color: Color) -> Texture2D:
+	var image := Image.create(diameter, diameter, false, Image.FORMAT_RGBA8)
+	var r := diameter * 0.5
+	for y in diameter:
+		for x in diameter:
+			var d := Vector2(x + 0.5 - r, y + 0.5 - r).length()
+			var a := clampf(r - d, 0.0, 1.0)
+			var shade := color.darkened(0.25) if d > r - 3.0 else color
+			image.set_pixel(x, y, Color(shade, a))
+	return ImageTexture.create_from_image(image)
+
+
+# ------------------------------------------------------------------ main menu
+
 func show_menu() -> void:
 	_mode = "menu"
 	_base()
-	var center := CenterContainer.new()
-	root.add_child(center)
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var box := VBoxContainer.new()
-	box.custom_minimum_size.x = 460
-	box.add_theme_constant_override("separation", 10)
-	center.add_child(box)
+	_music("menu")
+	var view := get_viewport().get_visible_rect().size
+	var left := clampf(view.x * 0.07, 28.0, 140.0)
+	var width := clampf(view.x * 0.34, 330.0, 480.0)
+	var shade_gradient := Gradient.new()
+	shade_gradient.colors = PackedColorArray([Color(0.0, 0.02, 0.03, 0.82), Color(0.0, 0.02, 0.03, 0.0)])
+	var shade_texture := GradientTexture2D.new()
+	shade_texture.gradient = shade_gradient
+	shade_texture.width = 256
+	shade_texture.height = 4
+	var shade := TextureRect.new()
+	shade.texture = shade_texture
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	shade.position = Vector2.ZERO
+	shade.size = Vector2(left + width + view.x * 0.18, view.y)
+	var column := VBoxContainer.new()
+	root.add_child(column)
+	column.anchor_top = 0.0
+	column.anchor_bottom = 1.0
+	column.offset_left = left
+	column.offset_right = left + width
+	column.offset_top = 18
+	column.offset_bottom = -18
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 4)
 	var title := Label.new()
-	title.text = "NIRWANA\nDARK FOREST"
+	title.text = "NIRWANA"
 	title.add_theme_font_override("font", _title_font)
-	title.add_theme_font_size_override("font_size", 46)
-	title.add_theme_color_override("font_color", Color("ece2c4"))
-	title.add_theme_color_override("font_shadow_color", Color("000000"))
-	title.add_theme_constant_override("shadow_offset_y", 4)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	_text(box, "A floresta muda. A noite observa. Sobreviva.", 18)
-	_text(box, "SMELLS LIKE TECH  ·  v" + str(ProjectSettings.get_setting("application/config/version")), 12)
-	_button(box, "JOGAR SOLO", func(): show_setup("solo"))
-	_button(box, "CRIAR SALA LAN", func(): show_setup("host"))
-	_button(box, "ENCONTRAR / ENTRAR POR IP", func(): show_join())
-	_button(box, "HISTÓRICO E RECORDES", show_history)
-	_button(box, "CONFIGURAÇÕES", func(): show_settings("menu"))
-	_button(box, "CRÉDITOS", show_credits)
-	_button(box, "SAIR", func(): exit_requested.emit())
+	title.add_theme_font_size_override("font_size", 66)
+	title.add_theme_color_override("font_color", Color("efe3c2"))
+	title.add_theme_color_override("font_shadow_color", Color(0.55, 0.12, 0.04, 0.55))
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 14)
+	column.add_child(title)
+	var subtitle := Label.new()
+	subtitle.text = "DARK FOREST"
+	var spaced := FontVariation.new()
+	spaced.base_font = _title_font
+	spaced.spacing_glyph = 9
+	subtitle.add_theme_font_override("font", spaced)
+	subtitle.add_theme_font_size_override("font_size", 24)
+	subtitle.add_theme_color_override("font_color", Color("c98a4b"))
+	column.add_child(subtitle)
+	var rule := ColorRect.new()
+	rule.color = Color("a4532b")
+	rule.custom_minimum_size = Vector2(220, 2)
+	rule.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	column.add_child(rule)
+	var tagline := Label.new()
+	tagline.text = "A floresta muda. A noite observa. Sobreviva."
+	tagline.add_theme_font_size_override("font_size", 16)
+	tagline.add_theme_color_override("font_color", Color("aab4a8"))
+	column.add_child(tagline)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 14
+	column.add_child(gap)
+	var entries := [
+		["JOGAR SOLO", func(): show_setup("solo"), true],
+		["CRIAR SALA LAN", func(): show_setup("host"), false],
+		["ENCONTRAR / ENTRAR POR IP", func(): show_join(), false],
+		["HISTÓRICO E RECORDES", show_history, false],
+		["CONFIGURAÇÕES", func(): show_settings("menu"), false],
+		["COMO JOGAR", show_tutorial, false],
+		["CRÉDITOS", show_credits, false],
+		["SAIR", func(): exit_requested.emit(), false],
+	]
+	var first: Button
+	for entry in entries:
+		var button := _menu_button(column, entry[0], entry[1], entry[2])
+		if first == null: first = button
+	var footer := Label.new()
+	footer.text = "SMELLS LIKE TECH  ·  v%s" % str(ProjectSettings.get_setting("application/config/version"))
+	footer.add_theme_font_size_override("font_size", 12)
+	footer.add_theme_color_override("font_color", Color(0.75, 0.78, 0.72, 0.6))
+	root.add_child(footer)
+	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	footer.offset_left = -320
+	footer.offset_top = -34
+	footer.offset_right = -20
+	footer.offset_bottom = -12
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	column.modulate.a = 0.0
+	column.position.x -= 26.0
+	var tween := column.create_tween().set_parallel(true)
+	tween.tween_property(column, "modulate:a", 1.0, 0.7).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(column, "position:x", column.position.x + 26.0, 0.7).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if first and not _touch_ui():
+		(func(): if is_instance_valid(first) and first.is_inside_tree(): first.grab_focus()).call_deferred()
+
+
+func _menu_button(parent: Container, text: String, callback: Callable, primary: bool) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y = 50 if _touch_ui() else 44
+	button.add_theme_font_size_override("font_size", 20 if primary else 18)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.64, 0.30, 0.14, 0.30) if primary else Color(0, 0, 0, 0.0)
+	normal.border_color = Color("f0b45a") if primary else Color(0, 0, 0, 0)
+	normal.border_width_left = 3
+	normal.content_margin_left = 18
+	var hover := StyleBoxFlat.new()
+	hover.bg_color = Color(0.64, 0.30, 0.14, 0.38)
+	hover.border_color = Color("f0b45a")
+	hover.border_width_left = 4
+	hover.content_margin_left = 24
+	var pressed := hover.duplicate()
+	pressed.bg_color = Color(0.64, 0.30, 0.14, 0.6)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", hover)
+	button.add_theme_color_override("font_color", Color("f2e6c8") if primary else Color("d7d9cf"))
+	button.add_theme_color_override("font_hover_color", Color("fff3ce"))
+	button.add_theme_color_override("font_focus_color", Color("fff3ce"))
+	button.pressed.connect(_click_sound.bind(text))
+	button.pressed.connect(callback)
+	if not _touch_ui(): button.mouse_entered.connect(_hover_sound)
+	parent.add_child(button)
+	return button
 
 
 func show_setup(mode: String) -> void:
@@ -203,9 +463,15 @@ func show_setup(mode: String) -> void:
 	_profile = _edit(box, str(settings.get("profile_name", "Sobrevivente")), "Seu nome")
 	_text(box, "Personagem · capacidades equivalentes")
 	var characters := HBoxContainer.new()
+	characters.add_theme_constant_override("separation", 10)
 	box.add_child(characters)
-	_button(characters, "HOMEM · BÁRBARO", func(): _character = "male")
-	_button(characters, "MULHER · ROGUE", func(): _character = "female")
+	var group := ButtonGroup.new()
+	for option in [["male", "HOMEM · BÁRBARO"], ["female", "MULHER · ROGUE"]]:
+		var choice := _button(characters, option[1], func(): _character = option[0])
+		choice.toggle_mode = true
+		choice.button_group = group
+		choice.button_pressed = _character == option[0]
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_text(box, "Dificuldade")
 	var difficulty := OptionButton.new()
 	for item in ["Fácil", "Normal", "Difícil"]: difficulty.add_item(item)
@@ -309,7 +575,10 @@ func show_game(game: GameSession, local_id: String, local_controller: SurvivorCo
 	touch.control_scale = float(settings.get("touch_size", 1.0))
 	touch.left_handed = bool(settings.get("left_handed", false))
 	touch.custom_layout = settings.get("touch_layout", {}).duplicate(true)
+	touch.haptics = bool(settings.get("haptics", true))
 	touch.layout_saved.connect(func(layout: Dictionary): settings_changed.emit("touch_layout", layout))
+	touch.edit_finished.connect(func(): resume_requested.emit())
+	hud.set_touch_mode(touch.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if not touch.visible else Input.MOUSE_MODE_VISIBLE
 
 
@@ -318,6 +587,10 @@ func _process(_delta: float) -> void:
 	controller.touch_move = touch.move
 	controller.touch_look += touch.consume_look()
 	controller.touch_buttons = touch.buttons
+	if game != null:
+		var weapon: Dictionary = game.weapons.get(controller.equipped, {})
+		touch.weapon_label = str(weapon.get("name", "ARMA")).to_upper()
+		touch.weapon_is_melee = str(weapon.get("kind", "melee")) == "melee"
 	if touch.buttons.get("just_inventory", false):
 		touch.buttons["just_inventory"] = false
 		toggle_inventory()
@@ -345,7 +618,13 @@ func show_pause() -> void:
 	_text(box, "Solo: simulação pausada. Co-op: a simulação continua.", 14)
 	_button(box, "CONTINUAR", func(): close_pause(); resume_requested.emit())
 	_button(box, "CONFIGURAÇÕES", func(): show_settings("game"))
-	_button(box, "PERSONALIZAR TOQUE", func(): if is_instance_valid(touch): touch.edit_mode = not touch.edit_mode; touch.queue_redraw())
+	if is_instance_valid(touch) and touch.visible:
+		_button(box, "PERSONALIZAR TOQUE", func():
+			close_pause()
+			touch.release_all()
+			touch.edit_mode = true
+			touch.queue_redraw()
+		)
 	_button(box, "COMO JOGAR / CONTROLES", show_tutorial)
 	_button(box, "ABANDONAR PARTIDA", func(): menu_requested.emit())
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -415,6 +694,7 @@ func close_inventory() -> void:
 
 
 func show_results(summary: Dictionary, record: int) -> void:
+	_mode = "results"
 	_base()
 	var box := _box("RESULTADO DA SESSÃO")
 	_text(box, "SCORE DA EQUIPE  %d" % int(summary.get("team_score", 0)), 34)
@@ -458,6 +738,7 @@ func show_settings(return_to: String = "menu") -> void:
 	_slider(box, "Sensibilidade do mouse ×10000", "mouse_sensitivity", 3, 80, 1, 10000)
 	_slider(box, "Escala do HUD", "hud_scale", 0.75, 1.5, 0.05)
 	_slider(box, "Tamanho dos controles touch", "touch_size", 0.75, 1.5, 0.05)
+	_slider(box, "Sensibilidade da câmera no toque", "touch_look", 0.3, 2.5, 0.05)
 	_slider(box, "Opacidade touch", "touch_opacity", 0.2, 1, 0.05)
 	_choice(box, "Qualidade gráfica", "quality", ["low", "medium", "high"], ["Baixo", "Médio", "Alto"])
 	_choice(box, "Limite de FPS", "fps_limit", [30, 60, 120], ["30", "60", "120"])
@@ -526,9 +807,9 @@ func show_tutorial() -> void:
 	_base()
 	var box := _box("COMO SOBREVIVER", 790, true)
 	_text(box, "WINDOWS", 22)
-	_text(box, "WASD move · mouse gira a câmera · Shift corre · Ctrl agacha · Alt esquiva · botão esquerdo ataca/atira · botão direito mira · R recarrega · E coleta · H usa cura/alimento · 1–4 troca armas · F lanterna · Tab mochila · Esc menu.")
+	_text(box, "WASD move · mouse gira a câmera · Shift corre · Ctrl agacha · Alt esquiva · botão esquerdo ataca/atira · botão direito mira · R recarrega · E coleta · H usa cura/alimento · 1–4 ou roda do mouse troca armas · F lanterna · Tab mochila · Esc menu.")
 	_text(box, "ANDROID", 22)
-	_text(box, "Analógico esquerdo move; empurre até a borda para correr. Analógico direito gira a câmera. MIRA é alternável; ATIRAR pode ser segurado. Use AGACHAR, ESQUIVA, PEGAR, RECARGA, CURA e MOCHILA ao redor dos analógicos. Em Pausa → Personalizar toque, arraste os botões. Tamanho, opacidade e modo canhoto ficam em Configurações.")
+	_text(box, "Toque e arraste na metade esquerda para mover; empurre até a borda para correr. Arraste na metade direita para girar a câmera — o dedo em ATACAR ou MIRAR também gira. ATACAR pode ser segurado e MIRAR é alternável. MIRAR, RECARREGAR, ESQUIVAR, TROCAR ARMA, PEGAR e AGACHAR ficam em arco ao redor de ATACAR; LUZ, CURAR, MOCHILA e MENU ficam no topo. Em Pausa → Personalizar toque, arraste os botões. Tamanho, opacidade, sensibilidade e modo canhoto ficam em Configurações.")
 	_text(box, "TRÊS VIDAS, NÃO TRÊS MEDKIT", 20)
 	_text(box, "Cada morte consome uma vida. Comida e medicina recuperam HP/fome, nunca vidas. Ao morrer, parte dos itens fica em uma mochila no chão. Você retorna após 5 s se ainda tiver vidas; na terceira morte, vira espectador no co-op.")
 	_text(box, "Explore cabanas, prepare carne crua com madeira perto de fogueiras, ouça os carros antes de atravessar e compartilhe recursos deixando itens no chão. Noite, lua, clima e estação alteram as ameaças. A sessão termina quando todos esgotam as vidas.")

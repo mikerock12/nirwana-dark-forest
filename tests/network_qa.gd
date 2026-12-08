@@ -197,6 +197,8 @@ func _finish() -> void:
 	print("NET_QA_RESULT ", mode, " failures=", failures.size())
 	for path in [app.history.path, app.history.path + ".bak", app.history.path + ".tmp"]:
 		if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	# Give the audio mixer time to release stopped playbacks before shutdown.
+	await create_timer(0.4).timeout
 	app.queue_free()
-	await process_frame
+	for i in 10: await process_frame
 	quit(0 if failures.is_empty() else 1)
