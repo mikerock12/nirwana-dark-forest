@@ -389,8 +389,10 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 		if info.get("kind") == "firearm" and int(session.players[actor.player_id].inventory.magazines.get(weapon_id, 0)) <= 0:
 			audio.play_at("dry_fire", actor.global_position, -2.0, 15.0)
 		return
-	actor.visual.action("shoot" if weapon["kind"] == "firearm" else "attack")
-	var origin := actor.global_position + Vector3.UP * 1.4
+	var flying_kick: bool = bool(payload.get("flying_kick", false)) and str(weapon["kind"]) == "melee"
+	actor.visual.action("flying_kick" if flying_kick else ("shoot" if weapon["kind"] == "firearm" else "attack"))
+	var eye := 0.85 if flying_kick else (0.32 if actor.prone else (0.85 if actor.crouched else 1.4))
+	var origin := actor.global_position + Vector3.UP * eye
 	var direction := -actor.visual.global_basis.z
 	var requested: Variant = payload.get("direction", direction)
 	if requested is Vector3 and is_finite(requested.x) and is_finite(requested.y) and is_finite(requested.z) and requested.length_squared() > 0.1:
@@ -420,15 +422,17 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 		Vfx.muzzle_flash(self, origin, direction)
 	else:
 		var shape := SphereShape3D.new()
-		shape.radius = 0.9
+		shape.radius = 1.05 if flying_kick else 0.9
+		var reach := float(weapon["range"]) + (0.45 if flying_kick else 0.0)
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = shape
-		query.transform = Transform3D(Basis.IDENTITY, origin + direction * float(weapon["range"]) * 0.65)
+		query.transform = Transform3D(Basis.IDENTITY, origin + direction * reach * (0.8 if flying_kick else 0.65))
 		query.collision_mask = 4 | 8 | (2 if session.rules.get("friendly_fire", false) else 0)
 		query.exclude = [actor.get_rid()]
 		var hits := get_world_3d().direct_space_state.intersect_shape(query, 8)
+		var swing := float(weapon["damage"]) * (1.2 if flying_kick else 1.0)
 		for hit in hits:
-			var landed := _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false)
+			var landed := _damage_hit(hit.get("collider"), actor, swing, false)
 			any_hit = landed or any_hit
 			if landed:
 				var body: Node3D = hit.get("collider")
@@ -436,7 +440,7 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 		audio.play_at("melee", actor.global_position, -2.0, 25.0)
 		if any_hit: audio.play_at("hit", actor.global_position + direction, -1.0, 30.0)
 	if weapon["kind"] == "firearm" and any_hit: session.score.statistics[actor.player_id]["hits"] += 1
-	_present_reliable_event("attack", {"player_id": actor.player_id, "weapon": weapon_id})
+	_present_reliable_event("attack", {"player_id": actor.player_id, "weapon": weapon_id, "flying_kick": flying_kick})
 
 
 func _damage_hit(target: Variant, actor: SurvivorController, damage: float, environmental: bool) -> bool:
@@ -463,7 +467,7 @@ func _present_event(event: String, data: Dictionary) -> void:
 	if event == "attack":
 		var weapon := str(data.get("weapon", "knife"))
 		var firearm: bool = session.weapons.get(weapon, {}).get("kind") == "firearm"
-		actor.visual.action("shoot" if firearm else "attack")
+		actor.visual.action("flying_kick" if bool(data.get("flying_kick", false)) else ("shoot" if firearm else "attack"))
 		audio.play_at(str(session.weapons.get(weapon, {}).get("sound", weapon)) if firearm else "melee", actor.global_position, 0.0, 120.0 if firearm else 25.0, 0.04)
 		if firearm: Vfx.muzzle_flash(self, actor.global_position + Vector3.UP * 1.4, -actor.visual.global_basis.z)
 	elif event == "reload":
@@ -621,13 +625,14 @@ func _update_footsteps(delta: float) -> void:
 		if moved > 2.5: continue
 		var speed := moved / delta
 		var travelled: float = float(_step_distance.get(id, 0.0)) + moved
-		var stride := 0.95 if speed > 4.6 else (0.55 if actor.crouched else 0.72)
+		var stride := 0.95 if speed > 4.6 else (0.38 if actor.prone else (0.55 if actor.crouched else 0.72))
 		if travelled >= stride:
 			travelled = 0.0
 			var surface := "grass"
 			if world.is_road(pos): surface = "road"
 			elif environment and environment.snow_cover() > 0.4: surface = "snow"
-			audio.play_at("step_" + surface, pos, -13.0 if actor.crouched else (-4.0 if speed > 4.6 else -7.0), 22.0, 0.12)
+			var step_db := -16.0 if actor.prone else (-13.0 if actor.crouched else (-4.0 if speed > 4.6 else -7.0))
+			audio.play_at("step_" + surface, pos, step_db, 22.0, 0.12)
 		_step_distance[id] = travelled
 
 
@@ -681,8 +686,13 @@ func _on_respawn(player_id: String) -> void:
 	for id in controllers:
 		if id != player_id and session.players[id].state == "alive": near = controllers[id].global_position
 	actor.global_position = world.safe_position(near, 8.0, 18.0)
+	actor.prone = false
+	actor.crouched = false
+	actor._crouch_hold = 0.0
+	actor._apply_capsule()
 	actor.visual.visible = true
 	actor.visual.revive()
+	actor.visual.set_stance(false, false, 1.0)
 	audio.play_at("respawn", actor.global_position, -2.0, 30.0)
 	Vfx.sparkle(self, actor.global_position, Color("9fd8ff"), 30)
 	if player_id == local_id and actor.camera:
@@ -730,7 +740,7 @@ func _make_snapshot() -> Dictionary:
 	var players_data: Array = []
 	for id in controllers:
 		var controller: SurvivorController = controllers[id]
-		players_data.append({"id": id, "state": session.players[id].serialize(), "position": [controller.global_position.x, controller.global_position.y, controller.global_position.z], "yaw": controller.visual.rotation.y, "speed": Vector2(controller.velocity.x, controller.velocity.z).length() / 5.5, "aiming": controller.aiming, "equipped": controller.equipped})
+		players_data.append({"id": id, "state": session.players[id].serialize(), "position": [controller.global_position.x, controller.global_position.y, controller.global_position.z], "yaw": controller.visual.rotation.y, "speed": Vector2(controller.velocity.x, controller.velocity.z).length() / 5.5, "aiming": controller.aiming, "equipped": controller.equipped, "posture": controller.posture_name()})
 	var item_data: Array = []
 	for id in session.items:
 		var item: Dictionary = session.items[id].duplicate(true)
@@ -984,7 +994,7 @@ func _qa_traffic_lineup() -> void:
 		var lane := -1 if i % 2 == 0 else 1
 		car.setup("qa-lineup-%d" % i, lane, i, 31 + i * 7, i)
 		car.is_authority = false
-		car.position = Vector3(VehicleActor.lane_x(lane, i), 0.05, 18.0 - i * 9.5)
+		car.position = Vector3(VehicleActor.lane_x(lane, i), VehicleActor.road_height(), 18.0 - i * 9.5)
 
 
 func _capture_menu(path: String) -> void:

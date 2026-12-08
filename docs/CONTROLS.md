@@ -9,7 +9,8 @@
 | Atacar/atirar | Botão esquerdo / RT |
 | Mirar | Botão direito / LT |
 | Correr | Shift / L3 |
-| Agachar | Ctrl / R3 |
+| Agachar | Ctrl / R3. Outro toque, ou segurar, deita e rasteja; o terceiro toque levanta |
+| Pular | Espaço / direcional ←. No ar, ataque corpo a corpo vira uma voadora |
 | Esquivar | Alt / A |
 | Recarregar | R / B |
 | Interagir/coletar | E / X |
@@ -27,7 +28,7 @@ As ações principais podem ser remapeadas em Configurações. FOV, sensibilidad
 
 - **Mover:** toque e arraste em qualquer ponto da metade esquerda; o analógico aparece sob o dedo. Empurrar até a borda ativa a corrida (aparece CORRENDO).
 - **Câmera:** arraste o dedo na metade direita. O dedo que segura ATACAR ou MIRAR também gira a câmera, então dá para mirar e atirar ao mesmo tempo. A sensibilidade fica em Configurações → Sensibilidade da câmera no toque.
-- **Polegar direito:** ATACAR (botão grande no canto; segure para disparar com a submetralhadora), MIRAR (alterna), RECARREGAR, ESQUIVAR, TROCAR ARMA (mostra a arma atual), PEGAR (acende quando há item perto) e AGACHAR.
+- **Polegar direito:** ATACAR (botão grande no canto; segure para disparar com a submetralhadora), MIRAR (alterna), RECARREGAR, ESQUIVAR, PULAR, TROCAR ARMA (mostra a arma atual), PEGAR (acende quando há item perto) e AGACHAR (toque para agachar, outro toque ou segurar para deitar).
 - **Topo da tela:** LUZ (lanterna), CURAR, MOCHILA e MENU.
 - Mira assistida leve ajuda a acertar monstros próximos ao centro da tela; o personagem se vira para o alvo ao atacar.
 - Multitouch permite andar, girar a câmera, mirar e atacar simultaneamente.
