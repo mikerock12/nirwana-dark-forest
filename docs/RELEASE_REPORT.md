@@ -84,6 +84,20 @@ A compilação não é apresentada como prova de funcionalidade. Detalhes e esta
 - Android: APK QA x86_64 em AVD Android 16 com GPU do host — menu, preparo, tutorial, partida, analógico com corrida, arrasto de câmera, ataque, pausa e configurações, sem erro de script no logcat. Com SwiftShader o emulador excede o limite de uniforms dos shaders (limitação do emulador, já vista na 1.0.1).
 - Portal PR125 mesclado (`0fda8a3`; CI hospedado do portal não iniciou por cobrança da conta, validação local 70/70, build e dry-run); Worker `688f5d84-c166-43ff-b493-b4682b2c972d`. Produção 1.0.2: catálogo e quatro capturas novas 200, três APIs com nome/tamanho/SHA-256 exatos, redirects 302 oficiais e privado 401.
 
+## Versão 1.0.3 publicada
+
+- Escopo: passada sincronizada à velocidade (os clipes cíclicos importados não tinham loop e congelavam a pose, fazendo o corpo deslizar); chão de floresta com textura 1024 sem emendas e normal map, vegetação rasteira em blocos por estação e sombra de contato; sombras do sol e da lua (o sol estava com a inclinação invertida); terreno não cobre mais a estrada; dez armas com fogo automático na submetralhadora; loot espalhado e reposto perto do jogador; 22 animais iniciais até 30; nove tipos de veículo genéricos, sem marcas, até 12 na estrada.
+- PR7: https://github.com/mikerock12/nirwana-dark-forest/pull/7, merge `e4dda43bff3e21a24ff93007d70aaba61b55d75b`.
+- CI `47993383857` e `47994040758`; release oficial `47994430523`; tag `v1.0.3`.
+- Release: https://github.com/mikerock12/nirwana-dark-forest/releases/tag/v1.0.3
+- Setup: 50.623.106 B, SHA-256 `4dc73d3097bc0857f8d4ef3a422fefc1947a004a4da8cf64f89b181bf4fdfea5`.
+- ZIP: 61.919.208 B, SHA-256 `bd7bbb2275c3c20ccbfd548aa5816db9212167c97441b55eef682cf59ea57c36`.
+- APK ARM64: 49.675.305 B, SHA-256 `ae5a0979821d68a41253e3abd08520d956805f7a151fa33383fc829ad7a4fc94`; versionCode 4; certificado igual ao da 1.0.2 (`e79583ca…3570`).
+- Artefatos baixados da release e conferidos contra `SHA256SUMS.txt` e os digests da API. A 1.0.2 fica em `.work/release-v1.0.2/`.
+- Testes: domínio 59/0, integração 69/0, animação 19/0 (deslize dos pés < 0,3 em humanos, monstros e animais, a 60 quadros reais por segundo), protocolo 10/0, LAN host/cliente sem falhas, validação do projeto com 1.353 checks.
+- Android: APK QA x86_64 em AVD Android 16 com GPU do host — partida com chão texturizado, sombras, cervos e pernas alternando ao andar pelo analógico, sem erro de script no logcat.
+- Portal PR127 mesclado (`0d51676`; CI hospedado do portal não iniciou por cobrança da conta, validação local 70/70, build e dry-run); Worker `d462ac1f-6bfd-42c8-88fe-1cba39aaf36b`. Produção 1.0.3: catálogo e cinco capturas novas 200, três APIs com nome/tamanho/SHA-256 exatos, redirects 302 oficiais e privado 401.
+
 ## Caminhos locais
 
 - Projeto: `D:\PROJETOS\SoftwaresSmellsLikeTech\Nirwana-DarkFlorest\NirwanaDarkForest`.
