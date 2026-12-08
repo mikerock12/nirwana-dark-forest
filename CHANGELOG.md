@@ -2,6 +2,28 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.3] — 2026-12-08
+
+### Corrigido
+
+- Personagens deslizavam pelo cenário: os clipes de caminhada e corrida importados não repetiam, tocavam uma vez e congelavam enquanto o corpo seguia andando. Agora andar, correr e mirar em movimento repetem em ciclo, com a velocidade da passada calculada pela velocidade real de cada personagem, monstro e animal (também no co-op, medida pelo deslocamento recebido da rede).
+- Atirar, recarregar ou curar correndo usa só o tronco, sem travar as pernas; mirando, o sobrevivente anda de lado e de costas com os clipes certos. A morte mantém a pose até o retorno.
+- O sol e a lua iluminavam o mundo por baixo (rotação invertida): o chão recebia só luz ambiente e nada projetava sombra. Agora o sol nasce, cruza o céu e se põe com sombras nítidas; a lua projeta sombras à noite.
+- O chão escurecia duas vezes (tom da estação e fator de luz do dia somados à iluminação). Textura nova, mais clara e com mipmaps e filtro anisotrópico, sem serrilhado à distância.
+- O terreno cobria a estrada em vários trechos; o asfalto voltou a aparecer em toda a extensão.
+
+### Adicionado
+
+- Chão da floresta detalhado: textura original sem emendas com folhas, agulhas de pinheiro, galhos e pedrinhas, relevo por normal map e manchas de musgo e terra em larga escala.
+- Vegetação rasteira densa em blocos ao redor do jogador: tufos de grama, samambaias, folhas caídas, pedrinhas, galhos e cogumelos, gerados de forma determinística pela semente do mundo (todos os jogadores veem o mesmo chão) e reduzidos no perfil gráfico baixo.
+- Sombra de contato sob sobreviventes, monstros, animais e veículos, inclusive no perfil baixo sem sombras dinâmicas.
+- Cinco armas novas: machado, taco com pregos, revólver .38, submetralhadora automática (segure para disparar) e rifle de caça com luneta; munição .38.
+- Loot muito mais farto: 120 itens espalhados mais perto do início, suprimentos em todas as cabanas (geralmente com uma arma) e reposição contínua de itens perto de cada jogador. Armas e munição no chão emitem um feixe de luz visível entre as árvores. Monstros derrubam munição com mais frequência.
+- Mais animais: 22 no início, até 30 ao mesmo tempo, reaparecendo perto de cada jogador e fora do campo de visão; cervo rende 3 carnes, javali 2 e coelho 1.
+- Tráfego variado e mais frequente: sedã, compacto clássico, van, esportivo, muscle car, picape, ônibus, caminhão e motoniveladora pelo acostamento, todos modelos genéricos sem marcas reais, com som de motor próprio, cores sincronizadas no co-op e fila atrás de veículos lentos.
+- Teclas 1–4 escolhem a melhor arma de cada grupo (corpo a corpo, pistolas, espingarda, rifles) e alternam dentro dele.
+- Teste automatizado de passada: mede o deslizamento dos pés de todos os modelos em velocidades reais de jogo.
+
 ## [1.0.2] — 2026-12-07
 
 ### Corrigido

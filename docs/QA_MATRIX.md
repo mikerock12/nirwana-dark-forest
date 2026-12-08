@@ -10,21 +10,21 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 | M04 | PASS | Import/boot locais e suíte; release oficial executada e instalador testado em pasta isolada |
 | M05 | PASS | Manifesto de 54 assets com origem/hash/licença; rigs/animações importados |
 | B01 | PASS | Windows portátil e Setup oficiais executados; hash do EXE instalado igual ao ZIP; desinstalação limpa |
-| B02 | PASS | `reports/android-qa.json`: APK x86_64 QA instalado, landscape, tutorial, partida, analógicos, inventário, pausa e configurações em AVD; ARM64 físico separado; 1.0.2: APK x86_64 QA em AVD Android 16 com GPU do host — menu novo, preparo, tutorial, partida, analógico flutuante com corrida, arrasto de câmera, ataque virando para o alvo, pausa e configurações, sem erros de script no logcat |
+| B02 | PASS | `reports/android-qa.json`: APK x86_64 QA instalado, landscape, tutorial, partida, analógicos, inventário, pausa e configurações em AVD; ARM64 físico separado; 1.0.3: APK QA x86_64 (versionCode 4) em AVD Android 16 com GPU do host — partida com chão texturizado, sombras, cervos por perto, passada alternando as pernas ao andar pelo analógico (`docs/media/android-emulator-walk-1-0-3.png`), sem erros de script no logcat; 1.0.2: APK x86_64 QA em AVD Android 16 com GPU do host — menu novo, preparo, tutorial, partida, analógico flutuante com corrida, arrasto de câmera, ataque virando para o alvo, pausa e configurações, sem erros de script no logcat |
 | B03 | PASS | Reinstalação `pm install -r` preservou identidade/tutorial; JSON atômico/corrupção testados; atualização física separada |
-| P01 | PARCIAL | Rigs, câmera, movimento e ações reais; 1.0.2 corrige personagens andando de costas (teste de orientação) e câmera touch; playtest físico completo não declarado |
+| P01 | PARCIAL | Rigs, câmera, movimento e ações reais; 1.0.2 corrige personagens andando de costas (teste de orientação) e câmera touch; 1.0.3 corrige o deslizamento dos pés (clipes em ciclo e passada pela velocidade real), medido em `tests/animation_qa.gd` para todos os modelos; playtest físico completo não declarado |
 | P02 | PASS | Domínio: 3→2→1→0, duas ressuscitações, fim único |
 | P03 | PASS | Dois processos completos e eliminação individual; físico pendente |
 | P04 | PASS | Mortes simultâneas, proteção/respawn e eventos repetidos |
-| W01 | PARCIAL | Mapa/cabanas/obstáculos executados; conectividade e spawn visual têm teste de integração |
+| W01 | PARCIAL | Mapa/cabanas/obstáculos executados; conectividade e spawn visual têm teste de integração; 1.0.3: chão detalhado, vegetação rasteira por blocos, sombras de sol/lua e estrada visível conferidos em capturas Windows (dia, fim de tarde, noite e tráfego) |
 | W02 | PASS | 24 min/dia e pausa ativa no domínio; capturas diurnas/noturnas |
 | W03 | PARCIAL | Oito luas/estações/transições no domínio; matriz visual completa em coleta |
 | E01 | PASS | Quatro famílias, variantes, modelos distintos, telegraph/oclusão e combate real |
-| E02 | PASS | Fuga, carne crua, preparo/consumo e zero score de fauna |
-| T01 | PASS | Veículo fere jogador/monstro/fauna e não repete impacto |
+| E02 | PASS | Fuga, carne crua, preparo/consumo e zero score de fauna; 1.0.3: 22 animais no início e pelo menos 15 a menos de 70 m do jogador na integração |
+| T01 | PASS | Veículo fere jogador/monstro/fauna e não repete impacto; 1.0.3: nove tipos genéricos renderizados e capturados em jogo |
 | T02 | PARCIAL | Snapshots de veículos; dois clientes observando o mesmo impacto físico pendente |
 | I01 | PASS | Coleta atômica e drops/divisão sem duplicação |
-| I02 | PASS | Raycast real, munição, recarga, melee, cura, descarte e compartilhamento |
+| I02 | PASS | Raycast real, munição, recarga, melee, cura, descarte e compartilhamento; 1.0.3: revólver com munição .38, seleção por grupo, loot perto do início (≥15 itens, ≥6 tipos de arma) e reposição perto do jogador |
 | N01 | PASS | Windows host + Windows cliente em dois processos, descoberta e IP manual |
 | N02/N03 | PARCIAL | Windows host ↔ Android emulado conectou, iniciou dois atores e confirmou input/movimento autoritativo; Android–Android e aparelhos físicos pendentes |
 | N04 | PARCIAL | Sem servidor externo e IP manual; roteador sem internet físico pendente |
@@ -44,10 +44,13 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 ## Evidências automatizadas atuais
 
 - Domínio: 59 checks, zero falhas.
-- Integração: 62 checks, incluindo tráfego, menus, tutorial, inventário rolável/legível, pausa, lobby ativo, retomada, escala touch, ações de UI, alcance e posição dos botões touch, corrida pelo analógico, arrasto de câmera (também pelo dedo de ATACAR), mira alternável, troca de arma e orientação do personagem na direção do movimento.
+- Animação: 19 checks — deslizamento dos pés abaixo de 30% para sobreviventes, bruxa, zumbis, vampiro, cervo, coelho e javali em velocidades reais; tiro correndo em camadas, morte e retorno.
+- Integração: 69 checks, incluindo loot perto do jogador, variedade de armas, reposição contínua, densidade de fauna, revólver/.38 e seleção de arma por grupo, incluindo tráfego, menus, tutorial, inventário rolável/legível, pausa, lobby ativo, retomada, escala touch, ações de UI, alcance e posição dos botões touch, corrida pelo analógico, arrasto de câmera (também pelo dedo de ATACAR), mira alternável, troca de arma e orientação do personagem na direção do movimento.
 - Protocolo: 10 checks, zero falhas.
 - LAN: dois processos exit 0; input, snapshot, reconexão, match_id, ACK e persistência única.
 
 Áudio da 1.0.2 (trilhas e efeitos) foi gerado, importado e validado por manifesto/decodificação no Godot; audição em alto-falante de aparelho físico não foi homologada.
+
+Capturas da 1.0.3 em `docs/media/*-1-0-3.png` vêm do executável Windows em modo de captura (`--capture`, `--qa-hour`, `--qa-traffic` para a fila de veículos parados); não são de aparelho Android.
 
 Esta tabela é atualizada quando um novo relatório muda o estado; não representa homologação física automática.

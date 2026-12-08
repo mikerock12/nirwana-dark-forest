@@ -1,7 +1,12 @@
 {
   "knife": {"name": "Faca", "kind": "melee", "damage": 24, "range": 1.7, "cooldown": 0.45, "magazine": 0, "reload": 0, "ammo": "", "noise": 5},
   "machete": {"name": "Facão pesado", "kind": "melee", "damage": 42, "range": 2.0, "cooldown": 0.8, "magazine": 0, "reload": 0, "ammo": "", "noise": 9},
+  "bat": {"name": "Taco com pregos", "kind": "melee", "damage": 36, "range": 2.1, "cooldown": 0.7, "magazine": 0, "reload": 0, "ammo": "", "noise": 8},
+  "axe": {"name": "Machado", "kind": "melee", "damage": 58, "range": 2.0, "cooldown": 1.05, "magazine": 0, "reload": 0, "ammo": "", "noise": 10},
   "pistol": {"name": "Pistola", "kind": "firearm", "damage": 30, "range": 45, "cooldown": 0.3, "magazine": 12, "reload": 1.6, "ammo": "ammo_9mm", "noise": 34},
+  "revolver": {"name": "Revólver .38", "kind": "firearm", "damage": 52, "range": 50, "cooldown": 0.55, "magazine": 6, "reload": 2.2, "ammo": "ammo_38", "noise": 40, "sound": "pistol"},
+  "smg": {"name": "Submetralhadora", "kind": "firearm", "damage": 19, "range": 38, "cooldown": 0.1, "magazine": 30, "reload": 2.0, "ammo": "ammo_9mm", "noise": 42, "sound": "pistol", "automatic": true},
   "shotgun": {"name": "Espingarda", "kind": "firearm", "damage": 16, "pellets": 7, "range": 22, "cooldown": 0.95, "magazine": 5, "reload": 2.5, "ammo": "ammo_shell", "noise": 52},
-  "rifle": {"name": "Carabina", "kind": "firearm", "damage": 72, "range": 80, "cooldown": 0.85, "magazine": 5, "reload": 2.4, "ammo": "ammo_rifle", "noise": 48}
+  "rifle": {"name": "Carabina", "kind": "firearm", "damage": 72, "range": 80, "cooldown": 0.85, "magazine": 5, "reload": 2.4, "ammo": "ammo_rifle", "noise": 48},
+  "hunting_rifle": {"name": "Rifle de caça", "kind": "firearm", "damage": 95, "range": 110, "cooldown": 1.3, "magazine": 4, "reload": 2.8, "ammo": "ammo_rifle", "noise": 55, "sound": "rifle"}
 }

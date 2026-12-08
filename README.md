@@ -1,6 +1,6 @@
 # Nirwana: Dark Forest
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.2-b45f3c)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.3-b45f3c)
 ![CI](https://github.com/mikerock12/nirwana-dark-forest/actions/workflows/ci.yml/badge.svg)
 ![Windows](https://img.shields.io/badge/Windows-x64-3f6f58)
 ![Android](https://img.shields.io/badge/Android-ARM64-3f6f58)
@@ -10,15 +10,19 @@ Survival horror 3D em terceira pessoa da **Smells Like Tech**, para Windows e An
 
 > Explore uma floresta dinâmica e hostil. Enfrente zumbis, vampiros, bruxas e lobisomens, encontre armas e recursos e sobreviva durante ciclos de dia e noite, mudanças climáticas e diferentes estações do ano. Jogue sozinho ou em cooperativo local via Wi-Fi, inclusive entre Windows e Android, e dispute seus próprios recordes de sobrevivência.
 
-![Menu principal da versão 1.0.2](docs/media/menu-1-0-2.png)
+![Partida diurna da versão 1.0.3: chão detalhado, vegetação rasteira, sombras e loot com feixe de luz](docs/media/day-ground-1-0-3.png)
 
-![Partida diurna com os controles de toque da versão 1.0.2 (captura no Windows com a interface de toque ativada)](docs/media/touch-day-1-0-2.png)
+![Fim de tarde da versão 1.0.3 com sombras longas](docs/media/dusk-shadows-1-0-3.png)
+
+![Tráfego da versão 1.0.3: sedã, compacto, van, esportivo, muscle car, picape, ônibus, caminhão e motoniveladora (captura com a fila de veículos de QA)](docs/media/traffic-1-0-3.png)
+
+![Menu principal da versão 1.0.2](docs/media/menu-1-0-2.png)
 
 ## Funcionalidades
 
-- Mundo 3D de 1 km² com elevação, vegetação, cabanas utilizáveis, fogueiras, estrada, rios e pontes.
-- Dois sobreviventes rigged; quatro famílias de monstros com duas variantes de regras; cervos, coelhos e javalis.
-- Faca, facão, pistola, espingarda e rifle; munição, recarga, inventário, drops e preparo de carne.
+- Mundo 3D de 1 km² com elevação, vegetação, chão detalhado com vegetação rasteira, sombras do sol e da lua, cabanas utilizáveis, fogueiras, estrada com tráfego variado (carros, van, esportivos, ônibus, caminhões e motoniveladora), rios e pontes.
+- Dois sobreviventes rigged com passada sincronizada à velocidade (sem deslizar); quatro famílias de monstros com duas variantes de regras; cervos, coelhos e javalis em abundância.
+- Dez armas (faca, facão, taco com pregos, machado, pistola, revólver, submetralhadora automática, espingarda, carabina e rifle de caça); loot farto que se renova perto do jogador, munição, recarga, inventário, drops e preparo de carne.
 - Três vidas totais por participante, respawn, espectador, mochila recuperável, HP/stamina/fome.
 - Dia virtual padrão de 24 minutos, oito luas, quatro estações, chuva, tempestade, neblina e neve.
 - Score idempotente, estatísticas, recordes e histórico local exportável.
