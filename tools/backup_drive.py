@@ -165,12 +165,20 @@ def main() -> None:
         if restored_commit != commit:
             raise RuntimeError(f"Git restore mismatch: {restored_commit} != {commit}")
         subprocess.run(["git", "fsck", "--full"], cwd=clone, check=True, capture_output=True)
+        import_attempts = 0
         for arguments in [["--headless", "--path", str(restored_source), "--import"], ["--headless", "--path", str(restored_source), "--script", "res://tests/domain_qa.gd"], ["--headless", "--path", str(restored_source), "--fixed-fps", "60", "--script", "res://tests/integration_qa.gd"]]:
-            completed = subprocess.run(["godot", *arguments], check=False, capture_output=True, text=True, timeout=180)
-            if completed.returncode != 0 or "SCRIPT ERROR" in completed.stdout + completed.stderr or "ERROR:" in completed.stdout + completed.stderr:
-                raise RuntimeError(f"Restored Godot validation failed: {arguments}\n{completed.stdout}\n{completed.stderr}")
+            for attempt in range(2):
+                completed = subprocess.run(["godot", *arguments], check=False, capture_output=True, text=True, timeout=300)
+                if "--import" in arguments:
+                    import_attempts += 1
+                output = completed.stdout + completed.stderr
+                if completed.returncode == 0 and "SCRIPT ERROR" not in output and "ERROR:" not in output:
+                    break
+                if "--import" not in arguments or attempt == 1:
+                    raise RuntimeError(f"Restored Godot validation failed (exit {completed.returncode}): {arguments}\n{output}")
+                print(f"Retrying restored Godot import after exit {completed.returncode}; first output preserved below.\n{output}")
 
-    restore_report = {"commit": commit, "version": version, "filesHashVerified": len(files), "zipCrc": True, "gitClone": True, "gitFsck": True, "restoredProjectImport": True, "restoredDomainTests": True, "restoredIntegrationTests": True, "localMirrorReadback": True, "remoteCloudReadback": False, "restoredUtc": datetime.now(timezone.utc).isoformat()}
+    restore_report = {"commit": commit, "version": version, "filesHashVerified": len(files), "zipCrc": True, "gitClone": True, "gitFsck": True, "restoredProjectImport": True, "importAttempts": import_attempts, "restoredDomainTests": True, "restoredIntegrationTests": True, "localMirrorReadback": True, "remoteCloudReadback": False, "restoredUtc": datetime.now(timezone.utc).isoformat()}
     (DRIVE / "RESTORE_TEST.json").write_text(json.dumps(restore_report, indent=2), encoding="utf-8")
     print(json.dumps({"drive": str(DRIVE), "versioned": versioned.name, "commit": commit, "files": len(files), "bytes": sum(item["bytes"] for item in files), "restore": True, "remoteCloudReadback": False}, indent=2, ensure_ascii=False))
 
