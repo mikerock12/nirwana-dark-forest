@@ -165,7 +165,7 @@ def main() -> None:
         if restored_commit != commit:
             raise RuntimeError(f"Git restore mismatch: {restored_commit} != {commit}")
         subprocess.run(["git", "fsck", "--full"], cwd=clone, check=True, capture_output=True)
-        for arguments in [["--headless", "--path", str(restored_source), "--import"], ["--headless", "--path", str(restored_source), "--script", "res://tests/domain_qa.gd"], ["--headless", "--path", str(restored_source), "--script", "res://tests/integration_qa.gd"]]:
+        for arguments in [["--headless", "--path", str(restored_source), "--import"], ["--headless", "--path", str(restored_source), "--script", "res://tests/domain_qa.gd"], ["--headless", "--path", str(restored_source), "--fixed-fps", "60", "--script", "res://tests/integration_qa.gd"]]:
             completed = subprocess.run(["godot", *arguments], check=False, capture_output=True, text=True, timeout=180)
             if completed.returncode != 0 or "SCRIPT ERROR" in completed.stdout + completed.stderr or "ERROR:" in completed.stdout + completed.stderr:
                 raise RuntimeError(f"Restored Godot validation failed: {arguments}\n{completed.stdout}\n{completed.stderr}")
