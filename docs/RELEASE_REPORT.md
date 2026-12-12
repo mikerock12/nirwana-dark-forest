@@ -98,6 +98,16 @@ A compilação não é apresentada como prova de funcionalidade. Detalhes e esta
 - Android: APK QA x86_64 em AVD Android 16 com GPU do host — partida com chão texturizado, sombras, cervos e pernas alternando ao andar pelo analógico, sem erro de script no logcat.
 - Portal PR127 mesclado (`0d51676`; CI hospedado do portal não iniciou por cobrança da conta, validação local 70/70, build e dry-run); Worker `d462ac1f-6bfd-42c8-88fe-1cba39aaf36b`. Produção 1.0.3: catálogo e cinco capturas novas 200, três APIs com nome/tamanho/SHA-256 exatos, redirects 302 oficiais e privado 401.
 
+## Versões 1.0.5–1.0.7 publicadas
+
+- PR10/merge `534d32fa9f9982f6fd72e9e5534752611c932e0d`: lanterna na mão/cinto e replicada, mouse Windows, touchpad Android sem mouse emulado, mira móvel, Esc, FPS, projéteis, vegetação e estrada. CI `48930614770` aprovado.
+- A tag `v1.0.5` revelou uma referência viva de `engine.ogg` na release `48930946682`; a tag foi preservada sem artefatos. PR11/merge `0cc1156554278377c8363d6d5586daa678d86a95` reforçou o cleanup do AudioDirector; CI `48931514600` aprovado, mas a release `48931844595` ainda encontrou o playback do veículo.
+- PR12/merge `aed60918629ac0b7af4cb82b8416369431be5c40`: teardown da integração aguarda o mixer após destruir a cena. CI `48932699147` e release oficial `48933006288` aprovados; tag `v1.0.7`, versionCode Android 8.
+- Setup 53.552.131 B, SHA-256 `4a90eef13af1fd7a27c32592bd8f9c12dc57a66f65f5a98eb5332653d7edc2b7`; ZIP 64.849.215 B, SHA-256 `062a1d82c592b60afbd1a49ef87d45f29983a01527888ca6d7603d2e9dac3074`; APK 52.604.369 B, SHA-256 `534caf37a0a599f84eb96ac6591cb7dc601d54b88a9a5f79cbf600d25a4053bd`.
+- Artefatos baixados da release e conferidos contra `SHA256SUMS.txt` e digests da API; APK v2/v3 e certificado `e79583ca…3570`; Windows oficial abriu a estrada e gerou captura real.
+- Capturas de lanterna/mira/FPS/estrada identificadas como 1.0.5; a 1.0.7 mantém o visual e corrige o encerramento. Android 16 emulado instalou APK QA x86_64 1.0.5/versionCode 6 por cima, moveu sem girar a câmera pelo mouse emulado, abriu/fechou MENU e mostrou a estrada sem erros Godot.
+- Portal PR142/merge `6a9ad785441ae0904773643c29a818aed5798cb2`; CI remoto `48937528629` não executou código por cobrança, com validação local aceita 70/70/build/dry-run. Worker `eed90960-441d-4f23-ae0d-16c1dbe68bb2`; produção com APIs/hashes/redirects e privado 401 aprovados.
+
 ## Caminhos locais
 
 - Projeto: `D:\PROJETOS\SoftwaresSmellsLikeTech\Nirwana-DarkFlorest\NirwanaDarkForest`.
