@@ -50,6 +50,47 @@ def wrapped(draw_fn, x: float, y: float, reach: float) -> None:
                 draw_fn(x + dx, y + dy)
 
 
+def make_road() -> None:
+    """Seamless asphalt aggregate and fine cracks, with a tangent-space normal map."""
+    broad = tile_noise(5, 4)
+    grain = np_rng.random((SIZE, SIZE))
+    aggregate = tile_noise(90, 2)
+    value = 48.0 + broad * 22.0 + aggregate * 22.0 + grain * 12.0
+    color = np.dstack((value * 0.96, value * 0.99, value)).clip(0, 255).astype(np.uint8)
+    albedo = Image.fromarray(color, "RGB")
+    height = (aggregate * 0.55 + grain * 0.25 + broad * 0.2)
+    bump = Image.fromarray((height * 255).astype(np.uint8), "L")
+    draw = ImageDraw.Draw(albedo)
+    hdraw = ImageDraw.Draw(bump)
+    for _ in range(18):
+        x, y = rng.uniform(0, SIZE), rng.uniform(0, SIZE)
+        angle = rng.uniform(0, math.tau)
+        points = [(x, y)]
+        for _segment in range(rng.randint(4, 9)):
+            angle += rng.uniform(-0.55, 0.55)
+            x += math.cos(angle) * rng.uniform(8, 22)
+            y += math.sin(angle) * rng.uniform(8, 22)
+            points.append((x, y))
+
+        def crack(offset_x: float, offset_y: float, pts=points) -> None:
+            shifted = [(px + offset_x, py + offset_y) for px, py in pts]
+            draw.line(shifted, fill=(32, 34, 35), width=2)
+            hdraw.line(shifted, fill=70, width=2)
+
+        for dx in (-SIZE, 0, SIZE):
+            for dy in (-SIZE, 0, SIZE):
+                crack(dx, dy)
+    albedo.filter(ImageFilter.GaussianBlur(0.25)).save(OUT / "asphalt.png", optimize=True)
+    h = np.asarray(bump.filter(ImageFilter.GaussianBlur(0.65)), dtype=np.float64) / 255.0
+    dx = (np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)) * 3.5
+    dy = (np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)) * 3.5
+    normal = np.dstack((-dx, dy, np.ones_like(h)))
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    Image.fromarray(((normal * 0.5 + 0.5) * 255).astype(np.uint8), "RGB").save(OUT / "asphalt_normal.png", optimize=True)
+    print(OUT / "asphalt.png")
+    print(OUT / "asphalt_normal.png")
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     soil = tile_noise(4, 5)
@@ -144,6 +185,7 @@ def main() -> None:
     Image.fromarray(((normal * 0.5 + 0.5) * 255).astype(np.uint8), "RGB").save(OUT / "forest_floor_normal.png", optimize=True)
     print(OUT / "forest_floor.png")
     print(OUT / "forest_floor_normal.png")
+    make_road()
 
 
 if __name__ == "__main__":

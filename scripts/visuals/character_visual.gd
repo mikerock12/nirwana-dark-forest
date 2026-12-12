@@ -53,6 +53,9 @@ var _has_last := false
 var _loco_state := ""
 var _bob := 0.0
 var weapon_model: Node3D
+var weapon_muzzle: Node3D
+var flashlight_model: Node3D
+var _flashlight_light: SpotLight3D
 var _stance: StanceModifier
 var _crouch_blend := 0.0
 var _prone_blend := 0.0
@@ -545,12 +548,53 @@ func equip_weapon(weapon_id: String) -> void:
 	if weapon_model:
 		weapon_model.free()
 		weapon_model = null
+		weapon_muzzle = null
 	var socket := _find_socket(model)
 	if socket == null: return
 	weapon_model = Node3D.new()
 	socket.add_child(weapon_model)
 	weapon_model.rotation = Vector3(0, 0, -0.15)
 	build_weapon_model(weapon_model, weapon_id)
+	weapon_muzzle = Node3D.new()
+	weapon_muzzle.name = "Muzzle"
+	weapon_muzzle.position = Vector3(0, 0.13, -0.85 if weapon_id in ["rifle", "hunting_rifle", "shotgun"] else -0.48)
+	weapon_model.add_child(weapon_muzzle)
+
+
+func attach_flashlight(light: SpotLight3D) -> void:
+	_flashlight_light = light
+	flashlight_model = Node3D.new()
+	flashlight_model.name = "Flashlight"
+	var body := MeshTools.material(Color("283033"), 0.42, 0.65)
+	var grip := MeshTools.material(Color("151a1c"), 0.9)
+	var lens := MeshTools.material(Color("ffe6a6"), 0.2)
+	lens.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var barrel := MeshTools.cylinder(flashlight_model, 0.045, 0.24, Vector3.ZERO, body, 12)
+	barrel.rotation.x = PI * 0.5
+	var head := MeshTools.cylinder(flashlight_model, 0.075, 0.09, Vector3(0, 0, -0.15), body, 12)
+	head.rotation.x = PI * 0.5
+	var glass := MeshTools.cylinder(flashlight_model, 0.06, 0.009, Vector3(0, 0, -0.2), lens, 12)
+	glass.rotation.x = PI * 0.5
+	MeshTools.box(flashlight_model, Vector3(0.025, 0.018, 0.07), Vector3(0, 0.047, 0.015), grip)
+	flashlight_model.add_child(light)
+	light.position = Vector3(0, 0, -0.23)
+	set_flashlight(false)
+
+
+func set_flashlight(enabled: bool) -> void:
+	if flashlight_model == null: return
+	var destination: Node3D = facing
+	if enabled:
+		var hand := _find_hand_socket(model, "l")
+		if hand: destination = hand
+	if flashlight_model.get_parent() == null:
+		destination.add_child(flashlight_model)
+	elif flashlight_model.get_parent() != destination:
+		flashlight_model.reparent(destination, false)
+	flashlight_model.position = Vector3.ZERO if enabled else Vector3(-0.25, 0.88, 0.13)
+	flashlight_model.rotation = Vector3.ZERO if enabled else Vector3(0, 0, -0.35)
+	if _flashlight_light:
+		_flashlight_light.visible = enabled
 
 
 ## Procedural weapon meshes shared by the hand socket and the pickups on the ground.
@@ -604,9 +648,14 @@ static func build_weapon_model(root: Node3D, weapon_id: String) -> void:
 
 
 func _find_socket(node: Node) -> Node3D:
-	if node is Node3D and node.name.to_lower() in ["handslot.r", "handslot_r", "hand.r", "hand_r"]: return node
+	return _find_hand_socket(node, "r")
+
+
+func _find_hand_socket(node: Node, side: String) -> Node3D:
+	var names := ["handslot." + side, "handslot_" + side, "hand." + side, "hand_" + side]
+	if node is Node3D and node.name.to_lower() in names: return node
 	for child in node.get_children():
-		var found := _find_socket(child)
+		var found := _find_hand_socket(child, side)
 		if found: return found
 	return null
 

@@ -298,9 +298,6 @@ func _process(delta: float) -> void:
 		_update_vehicle_audio()
 	_update_spectator(delta)
 	_update_prompt()
-	if is_instance_valid(ui.hud) and not get_tree().paused:
-		if Input.is_action_just_pressed("pause"): _request_pause()
-		if Input.is_action_just_pressed("inventory"): ui.toggle_inventory()
 
 
 func _request_pause() -> void:
@@ -401,6 +398,7 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 	var any_hit := false
 	if weapon["kind"] == "firearm":
 		var pellets := int(weapon.get("pellets", 1))
+		var muzzle := actor.muzzle_position()
 		for i in pellets:
 			var shot := direction
 			if pellets > 1:
@@ -409,17 +407,20 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 				shot = (direction + right * _combat_rng.randf_range(-0.055, 0.055) + up * _combat_rng.randf_range(-0.055, 0.055)).normalized()
 			var mask := 1 | 4 | 8
 			if session.rules.get("friendly_fire", false): mask |= 2
-			var query := PhysicsRayQueryParameters3D.create(origin, origin + shot * float(weapon["range"]), mask)
+			var end := origin + shot * float(weapon["range"])
+			var query := PhysicsRayQueryParameters3D.create(origin, end, mask)
 			query.exclude = [actor.get_rid()]
 			var hit := get_world_3d().direct_space_state.intersect_ray(query)
 			if not hit.is_empty():
+				end = hit["position"]
 				var landed := _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false)
 				any_hit = landed or any_hit
 				if i < 3: Vfx.impact(self, hit["position"], hit.get("normal", Vector3.UP), landed, settings.values["reduced_blood"])
 				if landed and i == 0: audio.play_at("hit", hit["position"], -4.0, 30.0)
+			Vfx.projectile(self, muzzle, end)
 		spawns.alert(actor.global_position, float(weapon["noise"]))
 		audio.play_at(str(weapon.get("sound", weapon_id)), actor.global_position, 0.0, 120.0, 0.04)
-		Vfx.muzzle_flash(self, origin, direction)
+		Vfx.muzzle_flash(self, muzzle, direction)
 	else:
 		var shape := SphereShape3D.new()
 		shape.radius = 1.05 if flying_kick else 0.9
@@ -440,7 +441,7 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 		audio.play_at("melee", actor.global_position, -2.0, 25.0)
 		if any_hit: audio.play_at("hit", actor.global_position + direction, -1.0, 30.0)
 	if weapon["kind"] == "firearm" and any_hit: session.score.statistics[actor.player_id]["hits"] += 1
-	_present_reliable_event("attack", {"player_id": actor.player_id, "weapon": weapon_id, "flying_kick": flying_kick})
+	_present_reliable_event("attack", {"player_id": actor.player_id, "weapon": weapon_id, "flying_kick": flying_kick, "direction": [direction.x, direction.y, direction.z]})
 
 
 func _damage_hit(target: Variant, actor: SurvivorController, damage: float, environmental: bool) -> bool:
@@ -469,7 +470,15 @@ func _present_event(event: String, data: Dictionary) -> void:
 		var firearm: bool = session.weapons.get(weapon, {}).get("kind") == "firearm"
 		actor.visual.action("flying_kick" if bool(data.get("flying_kick", false)) else ("shoot" if firearm else "attack"))
 		audio.play_at(str(session.weapons.get(weapon, {}).get("sound", weapon)) if firearm else "melee", actor.global_position, 0.0, 120.0 if firearm else 25.0, 0.04)
-		if firearm: Vfx.muzzle_flash(self, actor.global_position + Vector3.UP * 1.4, -actor.visual.global_basis.z)
+		if firearm:
+			var shot := -actor.visual.global_basis.z
+			var serialized: Variant = data.get("direction", [])
+			if serialized is Array and serialized.size() == 3:
+				var candidate := Vector3(float(serialized[0]), float(serialized[1]), float(serialized[2]))
+				if candidate.is_finite() and candidate.length_squared() > 0.1: shot = candidate.normalized()
+			var muzzle := actor.muzzle_position()
+			Vfx.muzzle_flash(self, muzzle, shot)
+			Vfx.projectile(self, muzzle, muzzle + shot * float(session.weapons.get(weapon, {}).get("range", 45.0)))
 	elif event == "reload":
 		actor.visual.action("reload")
 		audio.play_at("reload_shotgun" if str(data.get("weapon", "")) == "shotgun" else "reload", actor.global_position, -3.0, 25.0)
@@ -740,7 +749,7 @@ func _make_snapshot() -> Dictionary:
 	var players_data: Array = []
 	for id in controllers:
 		var controller: SurvivorController = controllers[id]
-		players_data.append({"id": id, "state": session.players[id].serialize(), "position": [controller.global_position.x, controller.global_position.y, controller.global_position.z], "yaw": controller.visual.rotation.y, "speed": Vector2(controller.velocity.x, controller.velocity.z).length() / 5.5, "aiming": controller.aiming, "equipped": controller.equipped, "posture": controller.posture_name()})
+		players_data.append({"id": id, "state": session.players[id].serialize(), "position": [controller.global_position.x, controller.global_position.y, controller.global_position.z], "yaw": controller.visual.rotation.y, "speed": Vector2(controller.velocity.x, controller.velocity.z).length() / 5.5, "aiming": controller.aiming, "equipped": controller.equipped, "posture": controller.posture_name(), "flashlight": controller.flashlight_enabled})
 	var item_data: Array = []
 	for id in session.items:
 		var item: Dictionary = session.items[id].duplicate(true)
@@ -979,6 +988,20 @@ func _read_qa_args() -> void:
 		if arg.begins_with("--qa-weather="): session.clock.force_weather_for_qa(arg.trim_prefix("--qa-weather="))
 	if "--qa-no-fog" in OS.get_cmdline_user_args(): environment.environment.fog_enabled = false
 	if "--qa-traffic" in OS.get_cmdline_user_args(): _qa_traffic_lineup()
+	var actor: SurvivorController = controllers[local_id]
+	if "--qa-road" in OS.get_cmdline_user_args():
+		actor.global_position = Vector3(2.75, ForestWorld.ROAD_SURFACE_Y + 0.2, 30.0)
+		actor.yaw = 0.0
+		actor.pitch = -0.12
+	if "--qa-flashlight" in OS.get_cmdline_user_args(): actor.set_flashlight(true)
+	if "--qa-aim" in OS.get_cmdline_user_args():
+		session.give_item(local_id, "pistol", 1)
+		actor.equip("pistol")
+		actor.aim_offset = Vector2(90, -40)
+		Input.action_press("aim")
+	if "--qa-fps" in OS.get_cmdline_user_args():
+		ui.hud.show_fps = true
+		ui.hud.set_touch_mode(ui.touch.visible)
 	if _capture_path != "": _capture.call_deferred()
 
 
@@ -1002,6 +1025,10 @@ func _capture_menu(path: String) -> void:
 		if arg == "--qa-setup": ui.show_setup("solo")
 		if arg == "--qa-settings": ui.show_settings("menu")
 	for i in 150: await get_tree().process_frame
+	if "--qa-graphics" in OS.get_cmdline_user_args():
+		for scroll in ui.root.find_children("*", "ScrollContainer", true, false):
+			scroll.scroll_vertical = 680
+		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	print("MENU_CAPTURE ", path, " result=", image.save_png(path), " size=", image.get_size())
@@ -1010,6 +1037,15 @@ func _capture_menu(path: String) -> void:
 
 func _capture() -> void:
 	for i in 50: await get_tree().process_frame
+	var actor: SurvivorController = controllers[local_id]
+	if "--qa-front" in OS.get_cmdline_user_args():
+		actor.set_physics_process(false)
+		actor.visual.rotation.y = actor.yaw + PI
+		await get_tree().process_frame
+	if "--qa-shot" in OS.get_cmdline_user_args():
+		var point := actor.aim_screen_point()
+		_perform_attack(actor, {"weapon": "pistol", "direction": actor.camera.project_ray_normal(point)})
+		await get_tree().create_timer(0.025).timeout
 	if "--clean" in OS.get_cmdline_user_args() and is_instance_valid(ui.root): ui.root.hide()
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()

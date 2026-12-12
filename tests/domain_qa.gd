@@ -184,3 +184,8 @@ func _test_persistence() -> void:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 	history.free()
+	var settings := SettingsStore.new()
+	check(settings.defaults().get("show_fps") == false, "FPS overlay is opt-in")
+	var restored := settings._sanitized({"show_fps": true})
+	check(bool(restored["show_fps"]), "FPS overlay preference persists")
+	settings.free()

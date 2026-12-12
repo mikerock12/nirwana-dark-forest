@@ -2,6 +2,23 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.5] — 2026-12-12
+
+### Corrigido
+
+- A lanterna agora tem modelo próprio: fica na mão esquerda enquanto ligada, aponta para a direção da câmera e volta ao cinto ao desligar. Seu estado também aparece nos demais jogadores no co-op.
+- A câmera recebe movimento do mouse no Windows antes da camada de interface; touchpads Android que emitem movimento de mouse também funcionam.
+- `Esc` fecha o inventário, volta das configurações/tutorial e retoma a pausa. O mouse é capturado novamente ao retornar à partida.
+- Grama, vegetação, pedras e detalhes usam a altura exata do triângulo renderizado do terreno, em vez da altura analítica que diferia da malha.
+- A estrada tem asfalto contínuo, UVs corretas, textura e normal map originais, desgaste sem buracos falsos, meio-fio e acostamento regular. A superfície visual e a colisão continuam planas, e a chuva reduz a rugosidade do material renderizado.
+
+### Adicionado
+
+- Mira móvel com mouse, toque ou touchpad, limitada à área útil da tela; o disparo segue o raio da câmera que passa pelo retículo.
+- Projéteis luminosos animados da boca da arma até o ponto atingido, também apresentados nos clientes co-op.
+- Opção persistente **Mostrar FPS em tempo real**, com texto amarelo e contorno preto no canto superior esquerdo.
+- Regressões para os novos controles, lanterna, FPS, projéteis, contato da vegetação e materiais/física da estrada. O harness LAN no Windows preserva os handles dos processos para ler corretamente seus códigos de saída.
+
 ## [1.0.4] — 2026-12-08
 
 ### Corrigido

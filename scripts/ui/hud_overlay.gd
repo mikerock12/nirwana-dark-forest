@@ -12,6 +12,8 @@ var prompt := ""
 var message := ""
 var message_left := 0.0
 var high_contrast := false
+var show_fps := false
+var _fps: Label
 var _hp: ProgressBar
 var _stamina: ProgressBar
 var _hunger: ProgressBar
@@ -43,6 +45,11 @@ func build(game: GameSession, id: String, controller: SurvivorController) -> voi
 	_label(Vector2(280, 78), 14).text = "STAMINA"
 	_label(Vector2(280, 104), 14).text = "FOME"
 	_vitals = _label(Vector2(24, 20), 22)
+	_fps = _label(Vector2(24, 138), 20)
+	_fps.add_theme_color_override("font_color", Color("ffd83d"))
+	_fps.add_theme_color_override("font_outline_color", Color.BLACK)
+	_fps.add_theme_constant_override("outline_size", 6)
+	_fps.visible = show_fps
 	_weapon = _label(Vector2(24, -72), 21)
 	_weapon.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT)
 	_weapon.offset_left = 24
@@ -98,7 +105,7 @@ func build(game: GameSession, id: String, controller: SurvivorController) -> voi
 func set_touch_mode(enabled: bool) -> void:
 	if not enabled: return
 	_weapon.set_anchors_preset(PRESET_TOP_LEFT)
-	_weapon.position = Vector2(24, 134)
+	_weapon.position = Vector2(24, 170 if show_fps else 134)
 	_weapon.size = Vector2(420, 32)
 	_weapon.add_theme_font_size_override("font_size", 18)
 	_world.offset_top = 84
@@ -166,6 +173,12 @@ func _process(delta: float) -> void:
 	var firearm: bool = session.weapons.get(player.equipped, {}).get("kind") == "firearm"
 	_crosshair.visible = player.aiming or (firearm and InputBindings.is_touch_device())
 	_crosshair.text = "+" if player.aiming else "·"
+	_crosshair.offset_left = player.aim_offset.x - 10
+	_crosshair.offset_right = player.aim_offset.x + 30
+	_crosshair.offset_top = player.aim_offset.y - 20
+	_crosshair.offset_bottom = player.aim_offset.y + 20
+	_fps.visible = show_fps
+	_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	message_left = maxf(0.0, message_left - delta)
 	_message.text = message if message_left > 0.0 else ""
 
