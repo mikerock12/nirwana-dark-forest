@@ -5,7 +5,7 @@
 | Ação | Padrão |
 |---|---|
 | Mover | WASD / analógico esquerdo do gamepad |
-| Câmera | Mouse / analógico direito |
+| Câmera e retículo | Mouse / analógico direito; ao mirar, o retículo também se move dentro da área útil da tela |
 | Atacar/atirar | Botão esquerdo / RT |
 | Mirar | Botão direito / LT |
 | Correr | Shift / L3 |
@@ -22,12 +22,12 @@
 | Ping | Q |
 | Pausa | Esc / Start |
 
-As ações principais podem ser remapeadas em Configurações. FOV, sensibilidade, suavização, ombro, volumes, resolução, tela cheia, FPS e qualidade são persistentes.
+As ações principais podem ser remapeadas em Configurações. FOV, sensibilidade, suavização, ombro, volumes, resolução, tela cheia, FPS e qualidade são persistentes. **Esc** abre a pausa durante a partida; no inventário, na pausa, nas configurações e no tutorial, volta ao estado anterior. **Mostrar FPS em tempo real** fica nas opções gráficas e exibe valores amarelos com contorno preto no canto superior esquerdo.
 
 ## Android
 
 - **Mover:** toque e arraste em qualquer ponto da metade esquerda; o analógico aparece sob o dedo. Empurrar até a borda ativa a corrida (aparece CORRENDO).
-- **Câmera:** arraste o dedo na metade direita. O dedo que segura ATACAR ou MIRAR também gira a câmera, então dá para mirar e atirar ao mesmo tempo. A sensibilidade fica em Configurações → Sensibilidade da câmera no toque.
+- **Câmera e mira:** arraste o dedo na metade direita. O dedo que segura ATACAR ou MIRAR também gira a câmera e desloca o retículo, então dá para mirar e atirar ao mesmo tempo. Touchpads que emitem movimento de mouse também são aceitos; eventos de mouse gerados pelo próprio toque são ignorados para não girar a câmera ao usar o analógico. A sensibilidade fica em Configurações → Sensibilidade da câmera no toque.
 - **Polegar direito:** ATACAR (botão grande no canto; segure para disparar com a submetralhadora), MIRAR (alterna), RECARREGAR, ESQUIVAR, PULAR, TROCAR ARMA (mostra a arma atual), PEGAR (acende quando há item perto) e AGACHAR (toque para agachar, outro toque ou segurar para deitar).
 - **Topo da tela:** LUZ (lanterna), CURAR, MOCHILA e MENU.
 - Mira assistida leve ajuda a acertar monstros próximos ao centro da tela; o personagem se vira para o alvo ao atacar.

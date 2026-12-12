@@ -87,7 +87,7 @@ func _build_chunk(cell: Vector2i) -> Node3D:
 			var x := origin.x + rng.randf() * CHUNK
 			var z := origin.y + rng.randf() * CHUNK
 			if absf(x) < 7.2 or absf(x) > 470.0 or absf(z) > 470.0: continue  # road and map edge
-			var y := world.height_at(x, z)
+			var y := world.surface_height_at(x, z)
 			if y < -1.0: continue  # river bed
 			var point := Vector3(x, y, z)
 			if world.is_sheltered(point + Vector3.UP * 0.5): continue

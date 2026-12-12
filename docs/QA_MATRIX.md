@@ -10,7 +10,7 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 | M04 | PASS | Import/boot locais e suíte; release oficial executada e instalador testado em pasta isolada |
 | M05 | PASS | Manifesto de 54 assets com origem/hash/licença; rigs/animações importados |
 | B01 | PASS | Windows portátil e Setup oficiais executados; hash do EXE instalado igual ao ZIP; desinstalação limpa |
-| B02 | PASS | `reports/android-qa.json`: APK x86_64 QA instalado, landscape, tutorial, partida, analógicos, inventário, pausa e configurações em AVD; ARM64 físico separado; 1.0.3: APK QA x86_64 (versionCode 4) em AVD Android 16 com GPU do host — partida com chão texturizado, sombras, cervos por perto, passada alternando as pernas ao andar pelo analógico (`docs/media/android-emulator-walk-1-0-3.png`), sem erros de script no logcat; 1.0.2: APK x86_64 QA em AVD Android 16 com GPU do host — menu novo, preparo, tutorial, partida, analógico flutuante com corrida, arrasto de câmera, ataque virando para o alvo, pausa e configurações, sem erros de script no logcat |
+| B02 | PASS | 1.0.5: APK QA x86_64 versionCode 6 instalado por cima no AVD Android 16, landscape 2400×1080, partida solo, analógico sem desvio da câmera por mouse emulado, MENU/CONTINUAR e estrada/vegetação renderizados sem erros Godot; captura `docs/media/android-road-1-0-5.png`. Em `reports/android-qa.json`: APK x86_64 QA instalado, landscape, tutorial, partida, analógicos, inventário, pausa e configurações em AVD; ARM64 físico separado; 1.0.3: APK QA x86_64 (versionCode 4) em AVD Android 16 com GPU do host — partida com chão texturizado, sombras, cervos por perto, passada alternando as pernas ao andar pelo analógico (`docs/media/android-emulator-walk-1-0-3.png`), sem erros de script no logcat; 1.0.2: APK x86_64 QA em AVD Android 16 com GPU do host — menu novo, preparo, tutorial, partida, analógico flutuante com corrida, arrasto de câmera, ataque virando para o alvo, pausa e configurações, sem erros de script no logcat |
 | B03 | PASS | Reinstalação `pm install -r` preservou identidade/tutorial; JSON atômico/corrupção testados; atualização física separada |
 | P01 | PARCIAL | Rigs, câmera, movimento e ações reais; 1.0.2 corrige personagens andando de costas (teste de orientação) e câmera touch; 1.0.3 corrige o deslizamento dos pés (clipes em ciclo e passada pela velocidade real), medido em `tests/animation_qa.gd` para todos os modelos; 1.0.4: degrau de 0,45 m, meio-fio da estrada, pulo, voadora, agachar sem achatar o modelo e deitar, na integração headless; playtest físico completo não declarado |
 | P02 | PASS | Domínio: 3→2→1→0, duas ressuscitações, fim único |
@@ -43,14 +43,16 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 
 ## Evidências automatizadas atuais
 
-- Domínio: 59 checks, zero falhas.
-- Animação: 19 checks — deslizamento dos pés abaixo de 30% para sobreviventes, bruxa, zumbis, vampiro, cervo, coelho e javali em velocidades reais; tiro correndo em camadas, morte e retorno.
-- Integração: 69 checks, incluindo loot perto do jogador, variedade de armas, reposição contínua, densidade de fauna, revólver/.38 e seleção de arma por grupo, incluindo tráfego, menus, tutorial, inventário rolável/legível, pausa, lobby ativo, retomada, escala touch, ações de UI, alcance e posição dos botões touch, corrida pelo analógico, arrasto de câmera (também pelo dedo de ATACAR), mira alternável, troca de arma e orientação do personagem na direção do movimento.
+- Domínio: 61 checks, zero falhas.
+- Animação: 24 checks — deslizamento dos pés abaixo de 30% para sobreviventes, bruxa, zumbis, vampiro, cervo, coelho e javali em velocidades reais; tiro correndo em camadas, morte e retorno.
+- Integração: 117 checks, incluindo lanterna na mão/cinto e replicação, mouse/touchpad, retículo móvel, `Esc` no inventário/pausa/configurações, FPS amarelo com contorno, projétil animado, asfalto com UV/normal/rugosidade molhada, contato da grama com o triângulo do terreno, loot, fauna, tráfego, menus, tutorial, inventário, pausa, lobby, escala touch, ações de UI, corrida, arrasto de câmera, troca de arma e orientação do personagem.
 - Protocolo: 10 checks, zero falhas.
 - LAN: dois processos exit 0; input, snapshot, reconexão, match_id, ACK e persistência única.
 
 Áudio da 1.0.2 (trilhas e efeitos) foi gerado, importado e validado por manifesto/decodificação no Godot; audição em alto-falante de aparelho físico não foi homologada.
 
 Capturas da 1.0.3 em `docs/media/*-1-0-3.png` vêm do executável Windows em modo de captura (`--capture`, `--qa-hour`, `--qa-traffic` para a fila de veículos parados); não são de aparelho Android.
+
+Capturas da 1.0.5 em `docs/media/*-1-0-5.png`: estrada com fila de QA, lanterna acesa, mira deslocada/projétil e opção de FPS, todas do jogo Windows real em 1280×720 sem composição. A integração também foi executada com janela Windows real, cobrindo o evento de mouse capturado e os retornos por `Esc`.
 
 Esta tabela é atualizada quando um novo relatório muda o estado; não representa homologação física automática.
