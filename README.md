@@ -1,6 +1,6 @@
 # Nirwana: Dark Forest
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.5-b45f3c)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.6-b45f3c)
 ![CI](https://github.com/mikerock12/nirwana-dark-forest/actions/workflows/ci.yml/badge.svg)
 ![Windows](https://img.shields.io/badge/Windows-x64-3f6f58)
 ![Android](https://img.shields.io/badge/Android-ARM64-3f6f58)
