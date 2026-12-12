@@ -28,6 +28,44 @@ func _run() -> void:
 	check(app.world.shelters.size() == 9 and app.world.fire_positions.size() >= 10, "cabins and campfires")
 	check(app.controllers["host"].camera.current, "third person camera")
 	check(app.controllers["host"].visual.player.has_animation("Idle"), "rigged survivor")
+	var survivor: SurvivorController = app.controllers["host"]
+	check(not survivor.flashlight_enabled and not survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent() == survivor.visual.facing, "flashlight starts holstered")
+	survivor.set_flashlight(true)
+	check(survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent() != survivor.visual.facing, "flashlight moves to the left hand when lit")
+	await process_frame
+	survivor._orient_flashlight()
+	var flashlight_alignment := (-survivor.visual.flashlight_model.global_basis.z).normalized().dot(-survivor.camera.global_basis.z)
+	check(flashlight_alignment > 0.99, "held flashlight follows the character aim (alignment %.3f)" % flashlight_alignment)
+	survivor.set_flashlight(false)
+	check(not survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent() == survivor.visual.facing, "flashlight returns to the holster")
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var mouse := InputEventMouseMotion.new()
+	mouse.relative = Vector2(36, -14)
+	var old_yaw := survivor.yaw
+	var old_pitch := survivor.pitch
+	if DisplayServer.get_name() == "headless": survivor.apply_mouse_motion(mouse.relative)
+	else: survivor._input(mouse)
+	check(survivor.yaw < old_yaw and survivor.pitch > old_pitch, "captured mouse rotates the camera")
+	survivor.equip("pistol")
+	survivor.aiming = true
+	if DisplayServer.get_name() == "headless": survivor.apply_mouse_motion(mouse.relative)
+	else: survivor._input(mouse)
+	check(survivor.aim_offset.length() > 1.0 and survivor.aim_screen_point() != root.get_visible_rect().size * 0.5, "mouse moves the weapon reticle")
+	survivor.touch_mode = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var touchpad_yaw := survivor.yaw
+	survivor._input(mouse)
+	check(survivor.yaw < touchpad_yaw, "Android touchpad mouse motion rotates the camera")
+	mouse.device = InputEvent.DEVICE_ID_EMULATION
+	var emulated_yaw := survivor.yaw
+	survivor._input(mouse)
+	check(survivor.yaw == emulated_yaw, "touch-emulated mouse does not steer the camera")
+	mouse.device = 0
+	survivor.touch_mode = false
+	survivor.aiming = false
+	survivor.aim_offset = Vector2.ZERO
+	survivor.equip("knife")
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	await _movement_world()
 	check(app.spawns.enemies.size() >= 1 and app.spawns.animals.size() == SpawnDirector.START_ANIMALS, "ecosystem populated")
 	var host_position: Vector3 = app.controllers["host"].global_position
@@ -84,7 +122,41 @@ func _run() -> void:
 	check(paused and pause_rect.position >= Vector2.ZERO and pause_rect.end <= app.ui.root.size, "pause inside viewport")
 	app.ui.resume_requested.emit()
 	check(not paused, "resume closes pause state")
+	await process_frame
+	app.ui.touch.visible = false
+	var escape := InputEventAction.new()
+	escape.action = "pause"
+	escape.pressed = true
+	app.ui.toggle_inventory()
+	await process_frame
+	app.ui._input(escape)
+	await process_frame
+	check(not is_instance_valid(app.ui._inventory_panel) and (DisplayServer.get_name() == "headless" or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED), "Esc closes inventory and restores mouse")
+	app._request_pause()
+	await process_frame
+	app.ui._input(escape)
+	await process_frame
+	check(not paused and not is_instance_valid(app.ui._pause_panel), "Esc resumes the pause menu")
+	app._request_pause()
+	await process_frame
+	app.ui.show_settings("game")
+	await process_frame
+	app.ui._input(escape)
+	await process_frame
+	check(not paused and app.ui._screen == "game" and is_instance_valid(app.ui.hud), "Esc returns from game settings")
+	app.settings.values["show_fps"] = true
+	app.ui.settings = app.settings.values
+	app.ui.show_game(app.session, "host", app.controllers["host"])
+	await process_frame
+	check(app.ui.hud._fps.visible and app.ui.hud._fps.get_theme_color("font_color") == Color("ffd83d") and app.ui.hud._fps.get_theme_constant("outline_size") == 6, "FPS counter is yellow with black outline")
+	check(app.ui.hud._fps.position.x == 24 and app.ui.hud._fps.position.y < 180, "FPS counter stays in the upper-left corner")
+	app.ui.hud.show_fps = false
+	app.settings.values["show_fps"] = false
 	var player: SurvivorController = app.controllers["host"]
+	player.set_flashlight(true)
+	var snapshot := app._make_snapshot()
+	check(bool(snapshot["players"][0]["flashlight"]), "flashlight state replicates in snapshots")
+	player.set_flashlight(false)
 	app.session.tick(0.6)
 	var enemy := app.spawns.spawn_enemy_at("zombie", player.global_position + Vector3(0, 0, -3))
 	enemy.position.y = app.world.height_at(enemy.position.x, enemy.position.z) + 0.1
@@ -95,6 +167,13 @@ func _run() -> void:
 	var aim := (enemy.global_position + Vector3.UP - (player.global_position + Vector3.UP * 1.4)).normalized()
 	app._perform_attack(player, {"weapon": "pistol", "direction": aim})
 	check(enemy.hp < enemy.max_hp, "real raycast damages enemy")
+	var bolts := app.find_children("VisibleProjectile*", "Node3D", true, false)
+	check(not bolts.is_empty() and bolts[0].get_meta("start") != bolts[0].get_meta("end"), "firearm spawns a visible projectile with a trajectory")
+	var animated_bolt := Vfx.projectile(app, player.global_position, player.global_position + Vector3(0, 0, -150))
+	var bolt_start := animated_bolt.global_position
+	await create_timer(0.08).timeout
+	for i in 3: await process_frame
+	check(animated_bolt.global_position.distance_to(bolt_start) > 1.0, "projectile animates toward its target")
 	app.session.tick(0.4)
 	app._perform_attack(player, {"weapon": "pistol", "direction": aim})
 	check(enemy.state == "dead" and app.session.score.monster_points >= 100, "kill and score once")
@@ -171,6 +250,23 @@ func _movement_world() -> void:
 	var visual := world.get_node_or_null("RoadVisual")
 	check(visual != null and visual.find_children("*", "CollisionShape3D", true, false).is_empty(), "road visuals do not collide")
 	check(world.get_node_or_null("RoadCollision") is StaticBody3D, "road collision is a separate body")
+	var asphalt := visual.get_node_or_null("Asphalt") as MeshInstance3D
+	check(asphalt != null and asphalt.material_override.albedo_texture != null and asphalt.material_override.normal_texture != null, "asphalt has albedo and normal textures")
+	var road_uvs: PackedVector2Array = asphalt.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	check(road_uvs.size() >= 4 and road_uvs[0] != road_uvs[1], "road UVs vary across the surface")
+	world.set_weather(1.0, 0.0)
+	check(asphalt.material_override.roughness < 0.3, "wet weather changes the rendered asphalt")
+	world.set_weather(0.0, 0.0)
+	check(visual.get_node_or_null("RoadPits") == null and visual.get_node_or_null("RoadCracks") == null, "road wear does not create fake holes")
+	var sample := Vector3(35.4, 0, 33.7)
+	check(absf(world.surface_height_at(sample.x, sample.z) - _ground_y(sample + Vector3.UP * 8.0)) < 0.002, "visual placement matches the terrain triangle")
+	world.clutter.update_focus(sample)
+	var clutter: Node3D = world.clutter.chunks[Vector2i(1, 1)]
+	var grass := clutter.get_node_or_null("grass") as MultiMeshInstance3D
+	check(grass != null and grass.multimesh.instance_count > 0, "ground clutter has grass instances")
+	var grass_point := Vector3(sample.x, world.surface_height_at(sample.x, sample.z), sample.z)
+	var placed := world.clutter._placement("grass", grass_point, RandomNumberGenerator.new())
+	check(placed.origin == grass_point, "grass placement preserves exact rendered ground contact")
 	var shoulder := _ground_y(Vector3(8.0, 8.0, 40.0))
 	check(absf(shoulder - ForestWorld.SHOULDER_Y) < 0.04, "shoulder sits below the asphalt (%.2f)" % shoulder)
 	var doors := 0
@@ -185,6 +281,7 @@ func _movement_world() -> void:
 	check(doors == 9 and door_error < 0.06, "cabin entrances match the ground (error %.3f)" % door_error)
 	check(blocked == 0, "cabin doors are passable (%d blocked)" % blocked)
 	var player: SurvivorController = app.controllers["host"]
+	player.set_physics_process(false)
 	var home := player.global_position
 	var home_yaw := player.yaw
 	var mask := player.collision_mask
@@ -313,6 +410,7 @@ func _movement_world() -> void:
 	player._apply_capsule()
 	player.visual.set_stance(false, false, 1.0)
 	player.collision_mask = mask
+	player.set_physics_process(true)
 
 
 func _ground_y(from: Vector3) -> float:

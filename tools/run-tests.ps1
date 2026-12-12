@@ -21,7 +21,7 @@ function Invoke-Test([string]$Name, [string[]]$Arguments) {
 $code = Invoke-Godot -Godot $godot -Arguments @("--headless", "--path", $root, "--import") -Log (Join-Path $reports "import.log")
 if ($code -ne 0) { throw "Import failed: $code" }
 Invoke-Test "domain" @("--headless", "--path", $root, "--script", "res://tests/domain_qa.gd")
-Invoke-Test "integration" @("--headless", "--path", $root, "--script", "res://tests/integration_qa.gd")
+Invoke-Test "integration" @("--headless", "--path", $root, "--fixed-fps", "60", "--script", "res://tests/integration_qa.gd")
 Invoke-Test "animation" @("--headless", "--path", $root, "--fixed-fps", "60", "--script", "res://tests/animation_qa.gd")
 Invoke-Test "network-protocol" @("--headless", "--path", $root, "--script", "res://tests/network_protocol_qa.gd")
 if (-not $SkipNetwork) {
@@ -31,8 +31,10 @@ if (-not $SkipNetwork) {
     $hostLog = Join-Path $work "host.log"
     $clientLog = Join-Path $work "client.log"
     $hostProcess = Start-Process $godot -ArgumentList @("--headless", "--path", $root, "--script", "res://tests/network_qa.gd", "--", "--net-host") -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" -PassThru
+    $hostHandle = $hostProcess.Handle
     Start-Sleep -Seconds 2
     $clientProcess = Start-Process $godot -ArgumentList @("--headless", "--path", $root, "--script", "res://tests/network_qa.gd", "--", "--net-client") -RedirectStandardOutput $clientLog -RedirectStandardError "$clientLog.err" -PassThru
+    $clientHandle = $clientProcess.Handle
     $clientProcess.WaitForExit()
     $hostProcess.WaitForExit()
     $hostText = (Get-Content $hostLog -Raw) + (Get-Content "$hostLog.err" -Raw)

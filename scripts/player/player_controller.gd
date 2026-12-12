@@ -15,6 +15,8 @@ var pivot: Node3D
 var spring: SpringArm3D
 var camera: Camera3D
 var flashlight: SpotLight3D
+var flashlight_enabled := false
+var aim_offset := Vector2.ZERO
 var equipped := "knife"
 var remote_input: Dictionary = {}
 var network_target := Vector3.ZERO
@@ -76,13 +78,13 @@ func setup(id: String, model: String, local: bool, authority: bool, game: GameSe
 	add_child(visual)
 	visual.build(character)
 	flashlight = SpotLight3D.new()
-	flashlight.position = Vector3(0.25, 1.45, -0.2)
 	flashlight.spot_range = 24
 	flashlight.spot_angle = 44
 	flashlight.light_color = Color("ffe4b3")
 	flashlight.light_energy = 2.8
 	flashlight.shadow_enabled = false
-	add_child(flashlight)
+	visual.attach_flashlight(flashlight)
+	set_flashlight(false)
 	if is_local:
 		_build_camera()
 
@@ -107,12 +109,32 @@ func _build_camera() -> void:
 	camera.current = true
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not is_local:
+func _input(event: InputEvent) -> void:
+	if not is_local or not event is InputEventMouseMotion:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * sensitivity
-		pitch = clampf(pitch - event.relative.y * sensitivity, -1.1, 1.15)
+	if touch_mode and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not touch_mode:
+		return
+	apply_mouse_motion(event.relative)
+
+
+func apply_mouse_motion(motion: Vector2) -> void:
+	yaw -= motion.x * sensitivity
+	pitch = clampf(pitch - motion.y * sensitivity, -1.1, 1.15)
+	_move_reticle(motion * 0.42)
+
+
+func _move_reticle(motion: Vector2) -> void:
+	if not aiming and str(_weapon_info().get("kind", "melee")) != "firearm":
+		return
+	var viewport_size := get_viewport().get_visible_rect().size
+	var limit := Vector2(minf(360.0, viewport_size.x * 0.28), minf(190.0, viewport_size.y * 0.27))
+	aim_offset = (aim_offset + motion).clamp(-limit, limit)
+
+
+func aim_screen_point() -> Vector2:
+	return get_viewport().get_visible_rect().size * 0.5 + aim_offset
 
 
 func _physics_process(delta: float) -> void:
@@ -124,6 +146,7 @@ func _physics_process(delta: float) -> void:
 			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
 		visual.set_stance(crouched, prone, delta)
 		visual.locomotion(aiming, delta)
+		_orient_flashlight()
 		return
 	if state.state != "alive" or not state.connected:
 		velocity = Vector3.ZERO
@@ -135,6 +158,7 @@ func _physics_process(delta: float) -> void:
 		var scale := touch_sensitivity * (0.55 if aiming else 1.0)
 		yaw -= touch_look.x * TOUCH_YAW_PER_PIXEL * scale
 		pitch = clampf(pitch - touch_look.y * TOUCH_PITCH_PER_PIXEL * scale, -1.1, 1.15)
+		_move_reticle(touch_look * 0.65)
 		touch_look = Vector2.ZERO
 	if pivot:
 		pivot.rotation = Vector3(pitch, yaw, 0)
@@ -187,7 +211,7 @@ func _physics_process(delta: float) -> void:
 	visual.set_stance(crouched, prone, delta)
 	visual.locomotion(aiming, delta)
 	var cam_y := 0.42 if prone else (0.95 if crouched else 1.52)
-	flashlight.position.y = lerpf(flashlight.position.y, cam_y - 0.08, 1.0 - exp(-8.0 * delta))
+	_orient_flashlight()
 	if pivot:
 		pivot.position.y = lerpf(pivot.position.y, cam_y, 1.0 - exp(-8.0 * delta))
 	_handle_commands(input)
@@ -230,8 +254,9 @@ func _handle_commands(input: Dictionary) -> void:
 				var origin := global_position + Vector3.UP * eye
 				var direction := -global_basis.z
 				if camera:
-					origin = camera.global_position
-					direction = -camera.global_basis.z
+					var reticle := aim_screen_point()
+					origin = camera.project_ray_origin(reticle)
+					direction = camera.project_ray_normal(reticle)
 				if touch_mode and aim_assist:
 					direction = _assisted_direction(origin, direction)
 				# Face the shot so the character never attacks with its back turned.
@@ -244,8 +269,8 @@ func _handle_commands(input: Dictionary) -> void:
 			"reload": command.emit(player_id, "reload", {"weapon": equipped})
 			"interact": command.emit(player_id, "interact", {})
 			"flashlight":
-				flashlight.visible = not flashlight.visible
-				command.emit(player_id, "flashlight_toggled", {})
+				set_flashlight(not flashlight_enabled)
+				command.emit(player_id, "flashlight_toggled", {"enabled": flashlight_enabled})
 			"slot_1": _equip_slot(0)
 			"slot_2": _equip_slot(1)
 			"slot_3": _equip_slot(2)
@@ -311,6 +336,27 @@ func equip(weapon_id: String) -> void:
 	visual.equip_weapon(weapon_id)
 
 
+func set_flashlight(enabled: bool) -> void:
+	flashlight_enabled = enabled
+	flashlight.visible = enabled
+	visual.set_flashlight(enabled)
+
+
+func _orient_flashlight() -> void:
+	if not flashlight_enabled or visual.flashlight_model == null:
+		return
+	var target := global_position - visual.global_basis.z * 24.0 + Vector3.UP * 1.2
+	if camera:
+		target = visual.flashlight_model.global_position - camera.global_basis.z * 24.0
+	visual.flashlight_model.look_at(target, Vector3.UP)
+
+
+func muzzle_position() -> Vector3:
+	if visual.weapon_muzzle:
+		return visual.weapon_muzzle.global_position
+	return global_position + Vector3.UP * (0.32 if prone else (0.85 if crouched else 1.4)) - visual.global_basis.z * 0.55
+
+
 func set_remote_input(value: Dictionary) -> void:
 	var move: Variant = value.get("move", [0, 0])
 	if move is Array and move.size() == 2:
@@ -329,6 +375,8 @@ func apply_snapshot(data: Dictionary) -> void:
 		has_network_target = true
 	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
 	aiming = bool(data.get("aiming", false))
+	if not is_local and data.has("flashlight"):
+		set_flashlight(bool(data.get("flashlight", false)))
 	if not is_local and data.has("posture"):
 		var posture := str(data.get("posture", "stand"))
 		prone = posture == "prone"

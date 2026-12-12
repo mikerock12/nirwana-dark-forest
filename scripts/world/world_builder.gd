@@ -5,6 +5,7 @@ const MAP_SIZE := 1000.0
 const HALF_SIZE := MAP_SIZE * 0.5
 const ROAD_WIDTH := 12.0
 const CELL_SIZE := 200.0
+const TERRAIN_RESOLUTION := 100
 ## Driving surface. Collision stays on this constant height for the whole road.
 const ROAD_SURFACE_Y := 0.0
 ## Flat shoulder just outside the asphalt, a low curb below the driving surface.
@@ -37,6 +38,7 @@ var _wood: StandardMaterial3D
 var _roof: StandardMaterial3D
 var _stone: StandardMaterial3D
 var _road: StandardMaterial3D
+var _road_surface_material: StandardMaterial3D
 var _snow_cover := 0.0
 var _season := "autumn"
 var _daylight := 1.0
@@ -51,7 +53,12 @@ func build(seed_value: int, quality: String = "medium") -> void:
 	_wood = MeshTools.material(Color("513b29"), 0.88)
 	_roof = MeshTools.material(Color("27302d"), 0.92)
 	_stone = MeshTools.material(Color("59615c"), 0.96)
-	_road = MeshTools.material(Color("252a2c"), 0.72)
+	_road = MeshTools.textured(load("res://assets/textures/asphalt.png"), Color.WHITE)
+	_road.roughness = 0.88
+	_road.normal_enabled = true
+	_road.normal_texture = load("res://assets/textures/asphalt_normal.png")
+	_road.normal_scale = 0.65
+	_road.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_build_terrain()
 	_build_road()
 	_build_water()
@@ -118,6 +125,26 @@ func visual_height(x: float, z: float) -> float:
 	return height_at(x, z)
 
 
+## Exact height of the rendered terrain triangle, including its 10 m rasterization.
+func surface_height_at(x: float, z: float) -> float:
+	var cell := MAP_SIZE / TERRAIN_RESOLUTION
+	var gx := clampf((x + HALF_SIZE) / cell, 0.0, TERRAIN_RESOLUTION - 0.0001)
+	var gz := clampf((z + HALF_SIZE) / cell, 0.0, TERRAIN_RESOLUTION - 0.0001)
+	var ix := floori(gx)
+	var iz := floori(gz)
+	var u := gx - ix
+	var v := gz - iz
+	var x0 := -HALF_SIZE + ix * cell
+	var z0 := -HALF_SIZE + iz * cell
+	var y00 := visual_height(x0, z0)
+	var y10 := visual_height(x0 + cell, z0)
+	var y01 := visual_height(x0, z0 + cell)
+	if u + v <= 1.0:
+		return y00 + (y10 - y00) * u + (y01 - y00) * v
+	var y11 := visual_height(x0 + cell, z0 + cell)
+	return y10 * (1.0 - v) + y11 * (u + v - 1.0) + y01 * (1.0 - u)
+
+
 func is_road(point: Vector3) -> bool:
 	return absf(point.x) < ROAD_WIDTH * 0.5
 
@@ -173,7 +200,7 @@ func _build_terrain() -> void:
 
 
 func _terrain_mesh(for_collision: bool) -> ArrayMesh:
-	var resolution := 100
+	var resolution := TERRAIN_RESOLUTION
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -252,59 +279,35 @@ func _build_road_collision() -> void:
 	add_child(body)
 
 
-## Visual asphalt, median pits and the curb face. None of these nodes carry collision.
+## Continuous flat asphalt, curb faces and compacted shoulders. Wear lives in the texture,
+## so the visible road and the collision slab describe the same physical surface.
 func _build_road_meshes() -> void:
 	var y := ROAD_SURFACE_Y
 	var half := ROAD_WIDTH * 0.5
-	var lanes := _surface_builder()
-	# Wheel tracks stay exactly on the driving height: lanes at ±2.75 and the grader at ±4.75.
-	lanes.quad(Vector3(-half, y, -HALF_SIZE), Vector3(-1.55, y, -HALF_SIZE), Vector3(-1.55, y, HALF_SIZE), Vector3(-half, y, HALF_SIZE))
-	lanes.quad(Vector3(1.55, y, -HALF_SIZE), Vector3(half, y, -HALF_SIZE), Vector3(half, y, HALF_SIZE), Vector3(1.55, y, HALF_SIZE))
-	lanes.quad(Vector3(-half, SHOULDER_Y, -HALF_SIZE), Vector3(-half, y, -HALF_SIZE), Vector3(-half, y, HALF_SIZE), Vector3(-half, SHOULDER_Y, HALF_SIZE))
-	lanes.quad(Vector3(half, y, -HALF_SIZE), Vector3(half, SHOULDER_Y, -HALF_SIZE), Vector3(half, SHOULDER_Y, HALF_SIZE), Vector3(half, y, HALF_SIZE))
-	_commit_surface(_road_visual, lanes, _road, "Asphalt")
-	var pits := _surface_builder()
-	var cracks := _surface_builder()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = world_seed ^ 0x40ad
+	var asphalt := _surface_builder()
+	asphalt.quad(Vector3(-half, y, -HALF_SIZE), Vector3(half, y, -HALF_SIZE), Vector3(half, y, HALF_SIZE), Vector3(-half, y, HALF_SIZE))
+	asphalt.quad(Vector3(-half, SHOULDER_Y + 0.06, -HALF_SIZE), Vector3(-half, y, -HALF_SIZE), Vector3(-half, y, HALF_SIZE), Vector3(-half, SHOULDER_Y + 0.06, HALF_SIZE))
+	asphalt.quad(Vector3(half, y, -HALF_SIZE), Vector3(half, SHOULDER_Y + 0.06, -HALF_SIZE), Vector3(half, SHOULDER_Y + 0.06, HALF_SIZE), Vector3(half, y, HALF_SIZE))
+	_commit_surface(_road_visual, asphalt, _road, "Asphalt")
+	_road_surface_material = (_road_visual.get_node("Asphalt") as MeshInstance3D).material_override as StandardMaterial3D
+	var shoulder := _surface_builder()
 	var z := -HALF_SIZE
 	while z < HALF_SIZE - 0.1:
-		var z2 := minf(z + 8.0, HALF_SIZE)
-		var roll := rng.randf()
-		var pit_y := y - 0.12 if roll < 0.16 else y - rng.randf_range(0.02, 0.055)
-		var inset := rng.randf_range(0.05, 0.35)
-		pits.quad(Vector3(-1.5 + inset, pit_y, z + 0.3), Vector3(1.5 - inset, pit_y, z + 0.25), Vector3(1.5 - inset, pit_y, z2 - 0.3), Vector3(-1.5 + inset, pit_y, z2 - 0.2))
-		if roll > 0.62:
-			var crack_x := rng.randf_range(-1.1, 1.1)
-			cracks.quad(Vector3(crack_x - 0.06, y + 0.01, z + 0.4), Vector3(crack_x + 0.06, y + 0.01, z + 0.4), Vector3(crack_x + 0.18, y + 0.01, z2 - 0.4), Vector3(crack_x - 0.02, y + 0.01, z2 - 0.4))
-		z = z2
-	var pit_mat := MeshTools.material(Color("14171a"), 0.95)
-	var crack_mat := MeshTools.material(Color("0c0e10"), 0.9)
-	_commit_surface(_road_visual, pits, pit_mat, "RoadPits")
-	_commit_surface(_road_visual, cracks, crack_mat, "RoadCracks")
-	var shoulder := _surface_builder()
-	var wave := RandomNumberGenerator.new()
-	wave.seed = world_seed ^ 0x7711
-	z = -HALF_SIZE
-	while z < HALF_SIZE - 0.1:
-		var z2 := minf(z + 6.0, HALF_SIZE)
+		var z2 := minf(z + 10.0, HALF_SIZE)
 		for side in [-1.0, 1.0]:
-			if wave.randf() < 0.22:
-				continue  # gap: grass and rocks show through, still with no collision of their own
-			var inner: float = float(side) * 7.6
-			var outer: float = float(side) * wave.randf_range(10.2, 12.4)
-			var y0 := SHOULDER_Y + wave.randf_range(-0.03, 0.03)
-			var y1 := SHOULDER_Y + wave.randf_range(-0.03, 0.03)
-			var a := Vector3(inner, y0, z)
-			var b := Vector3(outer, y0 + wave.randf_range(-0.02, 0.02), z)
-			var c := Vector3(outer, y1 + wave.randf_range(-0.02, 0.02), z2)
-			var d := Vector3(inner, y1, z2)
+			var inner: float = float(side) * half
+			var outer: float = float(side) * 10.0
+			var inner_y := SHOULDER_Y + 0.065
+			var a := Vector3(inner, inner_y, z)
+			var b := Vector3(outer, surface_height_at(outer, z) + 0.008, z)
+			var c := Vector3(outer, surface_height_at(outer, z2) + 0.008, z2)
+			var d := Vector3(inner, inner_y, z2)
 			if side > 0.0:
 				shoulder.quad(a, b, c, d)
 			else:
 				shoulder.quad(b, a, d, c)
 		z = z2
-	var dirt := MeshTools.material(Color("3a4034"), 0.96)
+	var dirt := MeshTools.material(Color("55574a"), 0.96)
 	_commit_surface(_road_visual, shoulder, dirt, "ShoulderVisual")
 
 
@@ -324,7 +327,7 @@ func _build_road_shoulders() -> void:
 		if _near_reserved(x, z):
 			continue
 		var scale_value := rng.randf_range(0.45, 1.35)
-		rocks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, height_at(x, z), z)))
+		rocks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z)))
 	_multimesh(rock_mesh, rocks, tree_material, 140.0, _road_visual)
 	var tuft := _grass_blade_mesh()
 	var tufts: Array[Transform3D] = []
@@ -335,7 +338,7 @@ func _build_road_shoulders() -> void:
 		var x := side * rng.randf_range(6.4, 11.5)
 		var z := rng.randf_range(-470.0, 470.0)
 		var scale_value := rng.randf_range(0.7, 1.5)
-		tufts.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, height_at(x, z), z)))
+		tufts.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z)))
 	_multimesh(tuft, tufts, grass, 90.0, _road_visual)
 
 
@@ -387,9 +390,9 @@ class SurfaceBuilder extends RefCounted:
 			p3 = swap
 		var base := vertices.size()
 		vertices.append_array(PackedVector3Array([p0, p1, p2, p3]))
-		for i in 4:
+		for point in [p0, p1, p2, p3]:
 			normals.append(Vector3.UP)
-			uvs.append(Vector2(p0.x * 0.05, p0.z * 0.05))
+			uvs.append(Vector2(point.x * 0.1, point.z * 0.1))
 		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 
 	func to_mesh() -> ArrayMesh:
@@ -436,12 +439,12 @@ func _build_vegetation() -> void:
 			continue
 		var kind := i % 4
 		var scale_value := _rng.randf_range(2.3, 4.4)
-		var transform := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, height_at(x, z), z))
+		var transform := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z))
 		var cell := Vector2i(floori(x / CELL_SIZE), floori(z / CELL_SIZE))
 		if not cells.has(cell): cells[cell] = [[], []]
 		cells[cell][0 if kind != 0 else 1].append(transform)
 		var body := StaticBody3D.new()
-		body.position = Vector3(x, height_at(x, z) + 1.5, z)
+		body.position = Vector3(x, surface_height_at(x, z) + 1.5, z)
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var collision := CollisionShape3D.new()
@@ -455,7 +458,7 @@ func _build_vegetation() -> void:
 		var x := _rng.randf_range(-460, 460)
 		var z := _rng.randf_range(-460, 460)
 		if absf(x) < 12: continue
-		rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.5, 3.8)), Vector3(x, height_at(x, z), z)))
+		rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.5, 3.8)), Vector3(x, surface_height_at(x, z), z)))
 	for cell in cells:
 		for kind in 2:
 			var transforms: Array = cells[cell][kind]
@@ -505,7 +508,7 @@ func _build_undergrowth() -> void:
 		var z := _rng.randf_range(-450, 450)
 		if absf(x) < 10: continue
 		var scale_value := _rng.randf_range(0.55, 1.5)
-		transforms.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, height_at(x, z), z)))
+		transforms.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z)))
 	_multimesh(mesh, transforms, grass_material, 95.0)
 
 
@@ -574,7 +577,7 @@ func _campfire(pos: Vector3) -> void:
 func _build_ruins() -> void:
 	var crypt := load("res://assets/models/kenney/crypt.glb").instantiate() as Node3D
 	add_child(crypt)
-	crypt.position = Vector3(70, height_at(70, -80), -80)
+	crypt.position = Vector3(70, surface_height_at(70, -80), -80)
 	crypt.scale = Vector3.ONE * 7.0
 	_apply_kenney(crypt)
 
@@ -601,6 +604,8 @@ func set_weather(wetness: float, snow: float) -> void:
 	_snow_cover = snow
 	if ground_material:
 		ground_material.roughness = lerpf(0.94, 0.32, wetness)
+	if _road_surface_material:
+		_road_surface_material.roughness = lerpf(0.88, 0.28, wetness)
 	if clutter and absf(clutter._snow - snow) > 0.05: clutter.set_season(_season, snow)
 	_update_ground()
 
