@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.7] — 2026-12-12
+
+### Corrigido
+
+- A integração a 60 Hz fixos aguarda o mixer depois que a cena e os players de motor dos veículos são destruídos, eliminando a referência de `engine.ogg` detectada no encerramento do CI/release.
+
 ## [1.0.6] — 2026-12-12
 
 ### Corrigido
