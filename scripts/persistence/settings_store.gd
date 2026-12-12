@@ -15,7 +15,7 @@ func defaults() -> Dictionary:
 		"schema": 1, "profile_name": "Sobrevivente", "language": "pt_BR",
 		"master": 0.9, "music": 0.65, "sfx": 0.9, "ambience": 0.8, "voice": 0.9,
 		"fullscreen": false, "resolution": "1280x720", "quality": "medium",
-		"fps_limit": 60, "render_scale": 1.0, "vsync": true,
+		"fps_limit": 60, "render_scale": 1.0, "vsync": true, "show_fps": false,
 		"mouse_sensitivity": 0.0022, "pad_sensitivity": 2.2, "fov": 68.0,
 		"camera_smoothing": 12.0, "shoulder": 1, "deadzone": 0.18,
 		"hud_scale": 1.0, "high_contrast": false, "reduce_flashes": false,

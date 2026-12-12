@@ -1,6 +1,6 @@
 # Nirwana: Dark Forest
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.3-b45f3c)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.5-b45f3c)
 ![CI](https://github.com/mikerock12/nirwana-dark-forest/actions/workflows/ci.yml/badge.svg)
 ![Windows](https://img.shields.io/badge/Windows-x64-3f6f58)
 ![Android](https://img.shields.io/badge/Android-ARM64-3f6f58)
@@ -10,11 +10,11 @@ Survival horror 3D em terceira pessoa da **Smells Like Tech**, para Windows e An
 
 > Explore uma floresta dinâmica e hostil. Enfrente zumbis, vampiros, bruxas e lobisomens, encontre armas e recursos e sobreviva durante ciclos de dia e noite, mudanças climáticas e diferentes estações do ano. Jogue sozinho ou em cooperativo local via Wi-Fi, inclusive entre Windows e Android, e dispute seus próprios recordes de sobrevivência.
 
-![Partida diurna da versão 1.0.3: chão detalhado, vegetação rasteira, sombras e loot com feixe de luz](docs/media/day-ground-1-0-3.png)
+![Estrada asfaltada da versão 1.0.5 com pista contínua, acostamento e tráfego](docs/media/road-1-0-5.png)
 
-![Fim de tarde da versão 1.0.3 com sombras longas](docs/media/dusk-shadows-1-0-3.png)
+![Lanterna visível na mão da sobrevivente e contador de FPS da versão 1.0.5](docs/media/flashlight-1-0-5.png)
 
-![Tráfego da versão 1.0.3: sedã, compacto, van, esportivo, muscle car, picape, ônibus, caminhão e motoniveladora (captura com a fila de veículos de QA)](docs/media/traffic-1-0-3.png)
+![Mira deslocada e projétil luminoso animado na versão 1.0.5](docs/media/aim-projectile-1-0-5.png)
 
 ![Menu principal da versão 1.0.2](docs/media/menu-1-0-2.png)
 
@@ -26,7 +26,8 @@ Survival horror 3D em terceira pessoa da **Smells Like Tech**, para Windows e An
 - Três vidas totais por participante, respawn, espectador, mochila recuperável, HP/stamina/fome.
 - Dia virtual padrão de 24 minutos, oito luas, quatro estações, chuva, tempestade, neblina e neve.
 - Score idempotente, estatísticas, recordes e histórico local exportável.
-- Tutorial PT-BR, remapeamento, gamepad e controles de toque multitouch (analógico flutuante, câmera por arrasto, botões em arco para o polegar) personalizáveis.
+- Tutorial PT-BR, remapeamento, gamepad e controles de toque multitouch (analógico flutuante, câmera/mira por arrasto, botões em arco para o polegar) personalizáveis.
+- Lanterna visível na mão ou no cinto, mira móvel, projéteis animados e contador de FPS opcional amarelo com contorno preto.
 - Trilha sonora original por momento (menu, dia, noite, inverno, combate e resultados), efeitos de armas, passos, monstros, itens, clima e fogo.
 - LAN host-authoritative com descoberta UDP, IP manual, reconexão e resultado confirmado.
 
@@ -107,8 +108,8 @@ A assinatura exige `NDF_KEYSTORE`, `NDF_KEYSTORE_PASSWORD`, `NDF_KEY_ALIAS` e `N
 
 ## Testes e arquitetura
 
-- `tests/domain_qa.gd`: 59 verificações de regras, score, inventário, relógio e persistência.
-- `tests/integration_qa.gd`: 32 verificações na cena real, combate, veículos, tutorial, inventário, pausa, lobby, HUD e multitouch com escala.
+- `tests/domain_qa.gd`: 61 verificações de regras, score, inventário, relógio e persistência.
+- `tests/integration_qa.gd`: 117 verificações na cena real, combate, projéteis, lanterna, veículos, menus com Esc, FPS, terreno, inventário, pausa, lobby, HUD e multitouch com escala.
 - `tests/network_protocol_qa.gd`: fragmentação, perda, duplicidade, reordenação e entradas inválidas.
 - `tests/network_qa.gd`: dois processos completos, host/cliente, reconexão, resultado e ACK.
 

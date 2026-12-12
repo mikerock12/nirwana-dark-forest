@@ -94,6 +94,49 @@ static func muzzle_flash(parent: Node, position: Vector3, direction: Vector3) ->
 	_burst(sparks)
 
 
+static func projectile(parent: Node, start: Vector3, end: Vector3, speed: float = 150.0) -> Node3D:
+	var bolt := Node3D.new()
+	bolt.name = "VisibleProjectile"
+	parent.add_child(bolt)
+	bolt.global_position = start
+	var distance := start.distance_to(end)
+	if distance < 0.05:
+		bolt.queue_free()
+		return bolt
+	bolt.look_at(end, Vector3.UP if absf((end - start).normalized().dot(Vector3.UP)) < 0.98 else Vector3.RIGHT)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color("ffe08a")
+	var head := MeshInstance3D.new()
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.055
+	head_mesh.height = 0.11
+	head_mesh.radial_segments = 8
+	head_mesh.rings = 4
+	head.mesh = head_mesh
+	head.material_override = glow
+	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bolt.add_child(head)
+	var trail := MeshInstance3D.new()
+	var trail_mesh := CylinderMesh.new()
+	trail_mesh.top_radius = 0.018
+	trail_mesh.bottom_radius = 0.035
+	trail_mesh.height = minf(0.85, distance * 0.35)
+	trail_mesh.radial_segments = 6
+	trail.mesh = trail_mesh
+	trail.material_override = glow
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	trail.rotation.x = PI * 0.5
+	trail.position.z = trail_mesh.height * 0.5
+	bolt.add_child(trail)
+	bolt.set_meta("start", start)
+	bolt.set_meta("end", end)
+	var tween := bolt.create_tween()
+	tween.tween_property(bolt, "global_position", end, clampf(distance / speed, 0.045, 0.5)).set_trans(Tween.TRANS_LINEAR)
+	tween.tween_callback(bolt.queue_free)
+	return bolt
+
+
 static func impact(parent: Node, position: Vector3, normal: Vector3, flesh: bool, reduced_blood: bool) -> void:
 	var color := Color("8e1414") if flesh and not reduced_blood else Color("8c8270")
 	var p := _particles(parent, position, 18 if flesh else 10, 0.55, color, false, 0.12)

@@ -36,6 +36,7 @@ var _rooms: Array = []
 var _inventory_panel: PanelContainer
 var _pause_panel: PanelContainer
 var _return := "menu"
+var _screen := "menu"
 var _remap_action := ""
 var _remap_button: Button
 var _title_font: Font = load("res://assets/fonts/Cinzel.ttf")
@@ -70,6 +71,7 @@ func _base(dark: bool = true) -> Control:
 	elif is_instance_valid(_backdrop):
 		_backdrop.visible = false
 	root = Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _ui_theme()
 	add_child(root)
 	root.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -326,6 +328,7 @@ func _circle_texture(diameter: int, color: Color) -> Texture2D:
 
 func show_menu() -> void:
 	_mode = "menu"
+	_screen = "menu"
 	_base()
 	_music("menu")
 	var view := get_viewport().get_visible_rect().size
@@ -454,6 +457,7 @@ func _menu_button(parent: Container, text: String, callback: Callable, primary: 
 
 func show_setup(mode: String) -> void:
 	_mode = mode
+	_screen = "setup"
 	_rules = MatchRules.defaults()
 	_rules["mode"] = "coop" if mode == "host" else "solo"
 	_character = "male"
@@ -516,6 +520,7 @@ func _edit(parent: Container, value: String, placeholder: String) -> LineEdit:
 
 func show_join() -> void:
 	_mode = "join"
+	_screen = "join"
 	_character = "female"
 	_base()
 	var box := _box("COOP LOCAL VIA WI-FI")
@@ -541,6 +546,7 @@ func update_rooms(rooms: Array) -> void:
 
 
 func show_lobby(lobby: Dictionary, is_host: bool, message: String = "") -> void:
+	_screen = "lobby"
 	_base()
 	var box := _box("LOBBY LAN · UDP %d" % int(lobby.get("port", 24560)))
 	_text(box, "IP do host: %s · Protocolo %d" % [lobby.get("ip", "?"), MatchRules.PROTOCOL_VERSION])
@@ -559,11 +565,14 @@ func show_lobby(lobby: Dictionary, is_host: bool, message: String = "") -> void:
 
 
 func show_game(game: GameSession, local_id: String, local_controller: SurvivorController) -> void:
+	_screen = "game"
+	_return = ""
 	self.game = game
 	self.local_id = local_id
 	_base(false)
 	hud = HUDOverlay.new()
 	root.add_child(hud)
+	hud.show_fps = bool(settings.get("show_fps", false))
 	hud.build(game, local_id, local_controller)
 	hud.high_contrast = bool(settings.get("high_contrast", false))
 	hud.scale = Vector2.ONE * float(settings.get("hud_scale", 1.0))
@@ -598,8 +607,6 @@ func _process(_delta: float) -> void:
 	if touch.buttons.get("just_pause", false):
 		touch.buttons["just_pause"] = false
 		pause_requested.emit()
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func show_pause() -> void:
@@ -692,10 +699,13 @@ func close_inventory() -> void:
 	if is_instance_valid(_inventory_panel):
 		_inventory_panel.hide()
 		_inventory_panel.queue_free()
+	if _in_match() and is_instance_valid(touch) and not touch.visible:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func show_results(summary: Dictionary, record: int) -> void:
 	_mode = "results"
+	_screen = "results"
 	_base()
 	var box := _box("RESULTADO DA SESSÃO")
 	_text(box, "SCORE DA EQUIPE  %d" % int(summary.get("team_score", 0)), 34)
@@ -710,6 +720,7 @@ func show_results(summary: Dictionary, record: int) -> void:
 
 
 func show_history() -> void:
+	_screen = "history"
 	_base()
 	var box := _box("HISTÓRICO E RECORDES", 720, true)
 	_text(box, "Solo: %d · Co-op: %d" % [history.best("solo"), history.best("coop")])
@@ -728,6 +739,7 @@ func show_history() -> void:
 
 
 func show_settings(return_to: String = "menu") -> void:
+	_screen = "settings"
 	_return = return_to
 	_base()
 	var box := _box("CONFIGURAÇÕES", 740, true)
@@ -742,6 +754,7 @@ func show_settings(return_to: String = "menu") -> void:
 	_slider(box, "Sensibilidade da câmera no toque", "touch_look", 0.3, 2.5, 0.05)
 	_slider(box, "Opacidade touch", "touch_opacity", 0.2, 1, 0.05)
 	_choice(box, "Qualidade gráfica", "quality", ["low", "medium", "high"], ["Baixo", "Médio", "Alto"])
+	_toggle(box, "Mostrar FPS em tempo real", "show_fps")
 	_choice(box, "Limite de FPS", "fps_limit", [30, 60, 120], ["30", "60", "120"])
 	_toggle(box, "Tela cheia", "fullscreen")
 	_toggle(box, "VSync", "vsync")
@@ -768,12 +781,43 @@ func show_settings(return_to: String = "menu") -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _remap_action.is_empty() or not event is InputEventKey or not event.pressed or event.echo: return
-	var bindings: Dictionary = settings.get("key_bindings", {}).duplicate(true)
-	bindings[_remap_action] = event.physical_keycode
-	settings_changed.emit("key_bindings", bindings)
-	_remap_action = ""
-	get_viewport().set_input_as_handled()
+	if not _remap_action.is_empty():
+		if not event is InputEventKey or not event.pressed or event.echo: return
+		if event.physical_keycode != KEY_ESCAPE:
+			var bindings: Dictionary = settings.get("key_bindings", {}).duplicate(true)
+			bindings[_remap_action] = event.physical_keycode
+			settings_changed.emit("key_bindings", bindings)
+		_remap_action = ""
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_echo(): return
+	if event.is_action_pressed("pause"):
+		_escape()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("inventory") and _screen == "game" and not is_instance_valid(_pause_panel):
+		toggle_inventory()
+		get_viewport().set_input_as_handled()
+
+
+func _escape() -> void:
+	if is_instance_valid(touch) and touch.edit_mode:
+		touch.edit_mode = false
+		touch.release_all()
+		touch.edit_finished.emit()
+		return
+	if is_instance_valid(_inventory_panel):
+		close_inventory()
+	elif is_instance_valid(_pause_panel):
+		resume_requested.emit()
+	elif _screen in ["settings", "tutorial"] and _in_match():
+		resume_requested.emit()
+		show_game(game, local_id, controller)
+	elif _screen == "game" and _in_match():
+		pause_requested.emit()
+	elif _screen == "lobby":
+		menu_requested.emit()
+	elif _screen != "menu":
+		show_menu()
 
 
 func _slider(parent: Container, label: String, key: String, minimum: float, maximum: float, step: float, multiplier: float = 1.0) -> void:
@@ -805,6 +849,7 @@ func _toggle(parent: Container, label: String, key: String) -> void:
 
 
 func show_tutorial() -> void:
+	_screen = "tutorial"
 	_base()
 	var box := _box("COMO SOBREVIVER", 790, true)
 	_text(box, "WINDOWS", 22)
@@ -823,6 +868,7 @@ func show_tutorial() -> void:
 
 
 func show_credits() -> void:
+	_screen = "credits"
 	_base()
 	var box := _box("CRÉDITOS E LICENÇAS", 730, true)
 	_text(box, "Nirwana: Dark Forest · Smells Like Tech")
