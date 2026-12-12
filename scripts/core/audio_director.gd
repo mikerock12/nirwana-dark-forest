@@ -210,7 +210,16 @@ func stop_all() -> void:
 
 
 func _exit_tree() -> void:
+	for player in _attached:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
 	stop_all()
+	for child in get_children():
+		if child is AudioStreamPlayer or child is AudioStreamPlayer3D:
+			child.stream = null
+	_loop_cache.clear()
+	_cache.clear()
 
 
 # ------------------------------------------------------------------ world
