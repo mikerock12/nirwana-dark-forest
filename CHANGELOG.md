@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.6] — 2026-12-12
+
+### Corrigido
+
+- O encerramento do jogo desconecta os streams e limpa os caches de áudio, evitando que o playback Ogg dos veículos sobreviva à destruição da cena.
+
 ## [1.0.5] — 2026-12-12
 
 ### Corrigido
