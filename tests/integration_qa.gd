@@ -231,6 +231,7 @@ func _run() -> void:
 		check(app.ui.root != previous_root and not previous_root.is_inside_tree() and previous_root.is_queued_for_deletion(), "deferred menu replacement")
 	var history_path := app.history.path
 	app.audio.stop_all()
+	OS.delay_msec(500)
 	await create_timer(0.4).timeout
 	app.queue_free()
 	for i in 10: await process_frame
