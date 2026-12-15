@@ -49,8 +49,19 @@ const STEP_UP := 0.5
 const JUMP_VELOCITY := 8.2
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.15
-const PRONE_HEIGHT := 0.48
+## Vertical clearance while lying down. The collider itself is a capsule along the facing.
+const PRONE_HEIGHT := 0.44
+const PRONE_LENGTH := 1.05
 const BODY_RADIUS := 0.34
+const PRONE_RADIUS := 0.22
+## Snap stays shorter than the body so move_and_slide cannot pull a stance through the floor.
+const STAND_SNAP := 0.28
+const CROUCH_SNAP := 0.18
+const PRONE_SNAP := 0.08
+## Small downward bias. A large one, plus a long snap, embeds the capsule in one-sided terrain.
+const FLOOR_STICK := -0.2
+## Camera may sit this far from the body. Farther aim origins are ignored.
+const CAMERA_AIM_REACH := 7.0
 var _collider: CollisionShape3D
 var _coyote := 0.0
 var _crouch_hold := 0.0
@@ -69,8 +80,13 @@ func setup(id: String, model: String, local: bool, authority: bool, game: GameSe
 	world = terrain
 	collision_layer = 2
 	collision_mask = 1 | 2 | 4 | 8 | 16
-	floor_snap_length = 0.5
+	motion_mode = MOTION_MODE_GROUNDED
+	up_direction = Vector3.UP
+	floor_stop_on_slope = true
+	floor_block_on_wall = true
+	floor_constant_speed = true
 	floor_max_angle = deg_to_rad(48)
+	safe_margin = 0.006
 	_collider = CollisionShape3D.new()
 	add_child(_collider)
 	_apply_capsule()
@@ -151,6 +167,9 @@ func _physics_process(delta: float) -> void:
 	if state.state != "alive" or not state.connected:
 		velocity = Vector3.ZERO
 		return
+	# Facing lives on the visual. A tilted body makes floor snap and the capsule orbit.
+	if rotation.length_squared() > 0.000001:
+		rotation = Vector3.ZERO
 	var input := _read_input(delta)
 	_last_input = input
 	if is_local and touch_look != Vector2.ZERO:
@@ -197,17 +216,21 @@ func _physics_process(delta: float) -> void:
 	velocity.y -= 22.0 * delta
 	if is_on_floor():
 		_coyote = 0.12
-		if velocity.y < 0.0: velocity.y = -1.5
+		if velocity.y < 0.0: velocity.y = FLOOR_STICK
 	else:
 		_coyote = maxf(0.0, _coyote - delta)
 	_try_jump(input)
-	_try_step(Vector3(velocity.x, 0.0, velocity.z))
+	_sync_collider_pose()
+	if not prone:
+		_try_step(Vector3(velocity.x, 0.0, velocity.z))
 	move_and_slide()
+	_settle_feet()
 	if direction.length_squared() > 0.01:
 		var target_yaw := yaw if aiming else atan2(-direction.x, -direction.z)
 		visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 1.0 - exp(-12.0 * delta))
 	elif aiming:
 		visual.rotation.y = lerp_angle(visual.rotation.y, yaw, 1.0 - exp(-12.0 * delta))
+	_sync_collider_pose()
 	visual.set_stance(crouched, prone, delta)
 	visual.locomotion(aiming, delta)
 	var cam_y := 0.42 if prone else (0.95 if crouched else 1.52)
@@ -393,7 +416,10 @@ func posture_name() -> String:
 func body_height() -> float:
 	if _collider == null or _collider.shape == null: return 0.0
 	if _collider.shape is CapsuleShape3D:
-		return (_collider.shape as CapsuleShape3D).height
+		var capsule := _collider.shape as CapsuleShape3D
+		if prone:
+			return capsule.radius * 2.0
+		return capsule.height
 	return 0.0
 
 
@@ -401,8 +427,8 @@ func _apply_capsule() -> void:
 	var height := STAND_HEIGHT
 	var radius := BODY_RADIUS
 	if prone:
-		height = PRONE_HEIGHT
-		radius = 0.22
+		height = PRONE_LENGTH
+		radius = PRONE_RADIUS
 	elif crouched:
 		height = CROUCH_HEIGHT
 	height = maxf(height, radius * 2.0 + 0.02)
@@ -412,7 +438,33 @@ func _apply_capsule() -> void:
 		_collider.shape = shape
 	shape.radius = radius
 	shape.height = height
-	_collider.position = Vector3(0, height * 0.5, 0)
+	_sync_collider_pose()
+	_apply_floor_policy()
+	_lift_if_embedded()
+
+
+## Feet stay at the body origin. Prone lays the capsule along the facing, still resting on its side.
+func _sync_collider_pose() -> void:
+	if _collider == null or not _collider.shape is CapsuleShape3D:
+		return
+	var shape := _collider.shape as CapsuleShape3D
+	if prone:
+		var facing := visual.rotation.y if visual else 0.0
+		var basis := Basis(Vector3.UP, facing) * Basis(Vector3.RIGHT, -PI * 0.5)
+		_collider.transform = Transform3D(basis, Vector3(0, shape.radius, 0))
+	else:
+		_collider.rotation = Vector3.ZERO
+		_collider.position = Vector3(0, shape.height * 0.5, 0)
+
+
+func _apply_floor_policy() -> void:
+	var snap := STAND_SNAP
+	if prone:
+		snap = PRONE_SNAP
+	elif crouched:
+		snap = CROUCH_SNAP
+	var height := maxf(body_height(), 0.2)
+	floor_snap_length = minf(snap, height * 0.5)
 
 
 func _update_posture(input: Dictionary, delta: float) -> void:
@@ -436,7 +488,7 @@ func _set_posture(next: String) -> void:
 	var radius := BODY_RADIUS
 	if next == "prone":
 		height = PRONE_HEIGHT
-		radius = 0.22
+		radius = PRONE_RADIUS
 	elif next == "crouch":
 		height = CROUCH_HEIGHT
 	if height > body_height() + 0.02 and not _space_for(height, radius):
@@ -514,7 +566,9 @@ func _cast_fraction(motion: Vector3, lift: float) -> float:
 		return 1.0
 	var params := PhysicsShapeQueryParameters3D.new()
 	params.shape = _collider.shape
-	params.transform = Transform3D(global_basis, global_position + global_basis * _collider.position + Vector3.UP * (lift + 0.045))
+	var xf := _collider.global_transform
+	xf.origin += Vector3.UP * (lift + 0.045)
+	params.transform = xf
 	params.collision_mask = collision_mask
 	params.exclude = [get_rid()]
 	params.motion = motion
@@ -522,6 +576,95 @@ func _cast_fraction(motion: Vector3, lift: float) -> float:
 	if fraction.is_empty():
 		return 1.0
 	return fraction[0]
+
+
+## Ray from the crosshair finds the target; the bullet then leaves the muzzle toward that point.
+## A parallel ray from the chest misses by the camera's shoulder offset.
+func shot_from_aim(aim_origin: Variant, aim_direction: Vector3, aim_range: float) -> Dictionary:
+	var eye := 0.32 if prone else (0.85 if crouched else 1.45)
+	var fallback := global_position + Vector3.UP * eye
+	var direction := aim_direction
+	if direction.length_squared() < 0.01 and visual:
+		direction = -visual.global_basis.z
+	if direction.length_squared() < 0.01:
+		direction = Vector3.FORWARD
+	direction = direction.normalized()
+	var from := fallback
+	var candidate := _vector3_or_invalid(aim_origin)
+	if candidate.is_finite() and candidate.distance_to(global_position) <= CAMERA_AIM_REACH:
+		from = candidate
+	var reach := maxf(aim_range, 0.5)
+	var aim_point := from + direction * reach
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	var mask := 1 | 4 | 8
+	if session != null and bool(session.rules.get("friendly_fire", false)):
+		mask |= 2
+	if space != null:
+		var query := PhysicsRayQueryParameters3D.create(from, aim_point, mask)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			aim_point = hit.position
+	var muzzle := muzzle_position()
+	if (aim_point - muzzle).dot(direction) < 0.6:
+		aim_point = muzzle + direction * reach
+	var shot := aim_point - muzzle
+	if shot.length_squared() < 0.0001 or not shot.is_finite():
+		shot = direction
+	else:
+		shot = shot.normalized()
+	return {"origin": muzzle, "direction": shot, "mask": mask}
+
+
+func _vector3_or_invalid(value: Variant) -> Vector3:
+	if value is Vector3:
+		return value
+	if value is Array and value.size() == 3:
+		return Vector3(float(value[0]), float(value[1]), float(value[2]))
+	return Vector3(INF, INF, INF)
+
+
+## Puts the feet back on the surface when a triangle or a stance change left the body inside it.
+func _settle_feet() -> void:
+	if not is_on_floor() or velocity.y > 0.2:
+		return
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return
+	var top := global_position + Vector3.UP * 0.55
+	var query := PhysicsRayQueryParameters3D.create(top, global_position + Vector3.DOWN * 0.45, 1)
+	query.exclude = [get_rid()]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty() or float(hit.normal.y) < 0.45:
+		return
+	var sink := float(hit.position.y) - global_position.y
+	if sink > 0.06:
+		global_position.y += minf(sink, 0.25)
+
+
+func _lift_if_embedded() -> void:
+	if not _capsule_embedded():
+		return
+	var lifted := 0.0
+	while lifted < 0.6 and _capsule_embedded():
+		global_position.y += 0.02
+		lifted += 0.02
+
+
+func _capsule_embedded() -> bool:
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	if space == null or _collider == null or not _collider.shape is CapsuleShape3D:
+		return false
+	var source := _collider.shape as CapsuleShape3D
+	var probe := CapsuleShape3D.new()
+	probe.radius = maxf(0.05, source.radius - 0.06)
+	probe.height = maxf(probe.radius * 2.0 + 0.02, source.height - 0.08)
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = probe
+	params.transform = _collider.global_transform
+	params.collision_mask = 1
+	params.exclude = [get_rid()]
+	return not space.intersect_shape(params, 1).is_empty()
 
 
 func input_packet() -> Dictionary:
