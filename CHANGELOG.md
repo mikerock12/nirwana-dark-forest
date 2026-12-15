@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.8] — 2026-12-14
+
+### Corrigido
+
+- Agachar não gira mais o sobrevivente em loop. A dobra dos joelhos era reaplicada sobre a pose já dobrada a cada quadro.
+- Deitar usa uma cápsula deitada, com a barriga acima do chão. O encaixe no piso fica curto o bastante para não puxar o corpo para dentro do terreno.
+- Andar não enterra mais o personagem em trechos do mapa. O acostamento tem colisão na altura do chão visível, o terreno empurra dos dois lados da malha e o corpo é reapoiado quando afunda.
+- O disparo sai da boca da arma na direção do ponto que o retículo acerta. Uma reta paralela, deslocada pela câmera no ombro, passava ao lado do inimigo mesmo com a mira em cima dele.
+
 ## [1.0.7] — 2026-12-12
 
 ### Corrigido

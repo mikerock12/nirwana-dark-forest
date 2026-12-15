@@ -194,7 +194,10 @@ func _build_terrain() -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var collision := CollisionShape3D.new()
-	collision.shape = collision_mesh.create_trimesh_shape()
+	var trimesh := collision_mesh.create_trimesh_shape()
+	if trimesh is ConcavePolygonShape3D:
+		(trimesh as ConcavePolygonShape3D).backface_collision = true
+	collision.shape = trimesh
 	body.add_child(collision)
 	ground.add_child(body)
 
@@ -309,6 +312,7 @@ func _build_road_meshes() -> void:
 		z = z2
 	var dirt := MeshTools.material(Color("55574a"), 0.96)
 	_commit_surface(_road_visual, shoulder, dirt, "ShoulderVisual")
+	_build_shoulder_collision(shoulder)
 
 
 func _build_road_shoulders() -> void:
@@ -344,6 +348,23 @@ func _build_road_shoulders() -> void:
 
 func _surface_builder() -> SurfaceBuilder:
 	return SurfaceBuilder.new()
+
+
+## The shoulder mesh sits above the flat terrain band. Without its own collider the feet walk through it.
+func _build_shoulder_collision(builder: SurfaceBuilder) -> void:
+	if builder.vertices.is_empty():
+		return
+	var body := StaticBody3D.new()
+	body.name = "ShoulderCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var collision := CollisionShape3D.new()
+	var trimesh := builder.to_mesh().create_trimesh_shape()
+	if trimesh is ConcavePolygonShape3D:
+		(trimesh as ConcavePolygonShape3D).backface_collision = true
+	collision.shape = trimesh
+	body.add_child(collision)
+	add_child(body)
 
 
 func _commit_surface(parent: Node3D, builder: SurfaceBuilder, material: Material, node_name: String) -> void:
