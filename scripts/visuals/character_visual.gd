@@ -418,9 +418,12 @@ func set_stance(crouching: bool, laying: bool, delta: float) -> void:
 		_crouch_blend = lerpf(_crouch_blend, target_crouch, k)
 		_prone_blend = lerpf(_prone_blend, target_prone, k)
 	if facing:
-		# Drop the hips for a crouch. Prone uses the lie clip, whose body sits above the
-		# origin, so the same offset lowers that pose onto the ground.
-		facing.position.y = -0.10 * _crouch_blend - 0.55 * _prone_blend
+		# Crouch only drops the hips. Prone measures the lie pose and parks its lowest bone
+		# on the feet — a fixed drop buried the mesh in the floor.
+		var drop := 0.10 * _crouch_blend
+		if _prone_blend > 0.35 and _prone_clip:
+			drop = _prone_contact_drop() * _prone_blend
+		facing.position.y = -drop
 	var use_lie := _prone_blend > 0.45 and player != null and player.has_animation("Lie_Idle")
 	if use_lie and not _prone_clip:
 		_prone_clip = true
@@ -437,6 +440,24 @@ func set_stance(crouching: bool, laying: bool, delta: float) -> void:
 		_stance.crouch = _crouch_blend
 		if not _prone_clip:
 			_stance.crawl = 0.0
+
+
+## How far to lower the lie pose so the lowest posed bone rests just above the feet.
+func _prone_contact_drop() -> float:
+	var skeleton := _find_skeleton(model)
+	if skeleton == null or model == null:
+		return 0.2
+	var lowest := INF
+	for i in skeleton.get_bone_count():
+		var bone := skeleton.get_bone_name(i).to_lower()
+		if bone.begins_with("ik") or bone.begins_with("control") or "kneeik" in bone or "heel" in bone:
+			continue
+		var in_model: Vector3 = model.global_transform.affine_inverse() * (skeleton.global_transform * skeleton.get_bone_global_pose(i).origin)
+		var in_facing: Vector3 = model.transform * in_model
+		lowest = minf(lowest, in_facing.y)
+	if not is_finite(lowest):
+		return 0.2
+	return clampf(lowest - 0.03, -0.4, 0.9)
 
 
 func stance_name() -> String:
@@ -720,6 +741,8 @@ class StanceModifier extends SkeletonModifier3D:
 		if absf(angle) < 0.001:
 			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
 			return
-		var pose := skeleton.get_bone_global_pose(idx)
+		# Read the animated pose without the override. Reusing the override compounds
+		# the bend every frame and the crouched body spins.
+		var pose := skeleton.get_bone_global_pose_no_override(idx)
 		pose.basis = pose.basis * Basis(Quaternion(Vector3.RIGHT, angle))
 		skeleton.set_bone_global_pose_override(idx, pose, 1.0, true)

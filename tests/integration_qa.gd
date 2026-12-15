@@ -372,6 +372,16 @@ func _movement_world() -> void:
 	for i in 12:
 		player._physics_process(1.0 / 60.0)
 	check(player.visual.stance_name() == "crouch", "crouch uses a pose")
+	var crouched_at := player.global_position
+	var crouched_yaw := player.visual.rotation.y
+	player.touch_move = Vector2.ZERO
+	player.velocity = Vector3.ZERO
+	for i in 40:
+		player._physics_process(1.0 / 60.0)
+	var orbit := Vector2(player.global_position.x - crouched_at.x, player.global_position.z - crouched_at.z).length()
+	check(orbit < 0.35, "crouch does not orbit the body (%.2f m)" % orbit)
+	check(absf(angle_difference(player.visual.rotation.y, crouched_yaw)) < 0.35, "crouch does not spin the facing")
+	check(player.global_position.y >= _ground_y(player.global_position + Vector3.UP * 3.0) - 0.06, "crouch stays on the floor (y %.2f)" % player.global_position.y)
 	player.touch_buttons = {"just_crouch": true}
 	player._physics_process(1.0 / 60.0)
 	player.touch_buttons = {}
@@ -379,10 +389,18 @@ func _movement_world() -> void:
 	for i in 12:
 		player._physics_process(1.0 / 60.0)
 	check(player.visual.stance_name() == "prone" and player.visual.current == "Lie_Idle", "prone plays the lie pose")
+	var prone_y := player.global_position.y
+	for i in 30:
+		player._physics_process(1.0 / 60.0)
+	var prone_floor := _ground_y(player.global_position + Vector3.UP * 3.0)
+	check(player.global_position.y >= prone_floor - 0.06, "prone does not sink into the floor (y %.2f, floor %.2f)" % [player.global_position.y, prone_floor])
+	check(player.global_position.y <= prone_y + 0.35, "prone does not launch upward (y %.2f)" % player.global_position.y)
 	player.touch_buttons = {"just_crouch": true}
 	player._physics_process(1.0 / 60.0)
 	player.touch_buttons = {}
 	check(not player.crouched and not player.prone and player.body_height() > 1.6, "third press stands back up")
+	_check_feet_contact(player)
+	await _check_crosshair_shot(player)
 	player.touch_buttons = {"crouch": true, "just_crouch": true}
 	player._physics_process(1.0 / 60.0)
 	player.touch_buttons = {"crouch": true}
@@ -413,6 +431,67 @@ func _movement_world() -> void:
 	player.visual.set_stance(false, false, 1.0)
 	player.collision_mask = mask
 	player.set_physics_process(true)
+
+
+func _check_feet_contact(player: SurvivorController) -> void:
+	player.touch_move = Vector2.ZERO
+	player.touch_buttons = {}
+	player.velocity = Vector3.ZERO
+	var samples := [Vector3(2.0, 0.0, 80.0), Vector3(8.5, 0.0, 40.0), Vector3(15.0, 0.0, 20.0), Vector3(15.0, 0.0, -120.0), Vector3(-15.0, 0.0, 60.0)]
+	for sample in samples:
+		var surface := app.world.surface_height_at(sample.x, sample.z)
+		player.global_position = Vector3(sample.x, surface + 1.4, sample.z)
+		player.velocity = Vector3.ZERO
+		for i in 50:
+			player._physics_process(1.0 / 60.0)
+		var floor_y := _ground_y(player.global_position + Vector3.UP * 3.0)
+		check(player.global_position.y >= floor_y - 0.06, "feet stay on the ground at (%.0f, %.0f) (y %.2f, floor %.2f)" % [sample.x, sample.z, player.global_position.y, floor_y])
+		check(player.global_position.y <= floor_y + 0.55, "feet do not float at (%.0f, %.0f) (y %.2f, floor %.2f)" % [sample.x, sample.z, player.global_position.y, floor_y])
+
+
+func _check_crosshair_shot(player: SurvivorController) -> void:
+	player.global_position = Vector3(2.0, 0.4, 220.0)
+	player.velocity = Vector3.ZERO
+	player.yaw = 0.0
+	player.pitch = -0.04
+	player.aim_offset = Vector2.ZERO
+	player.aiming = true
+	player.touch_move = Vector2.ZERO
+	player.touch_buttons = {}
+	for i in 8:
+		player._physics_process(1.0 / 60.0)
+	player.pivot.position = Vector3(0.52, 1.52, 0.0)
+	player.pivot.rotation = Vector3(player.pitch, player.yaw, 0.0)
+	player.spring.spring_length = 2.25
+	player.camera.force_update_transform()
+	var reticle := player.aim_screen_point()
+	var aim_from := player.camera.project_ray_origin(reticle)
+	var aim_dir := player.camera.project_ray_normal(reticle)
+	app.session.give_item("host", "pistol", 1)
+	app.session.players["host"].inventory.magazines["pistol"] = 12
+	app.session._cooldowns.erase("host")
+	player.equip("pistol")
+	var enemy := app.spawns.spawn_enemy_at("zombie", Vector3.ZERO, "qa-crosshair")
+	enemy.set_physics_process(false)
+	enemy.global_position = aim_from + aim_dir * 8.0 - Vector3.UP * 0.9
+	await physics_frame
+	var chest := player.global_position + Vector3.UP * 1.4
+	var parallel := PhysicsRayQueryParameters3D.create(chest, chest + aim_dir * 40.0, 1 | 4 | 8)
+	parallel.exclude = [player.get_rid()]
+	var missed := app.get_world_3d().direct_space_state.intersect_ray(parallel)
+	var parallel_hit: bool = (not missed.is_empty()) and missed.get("collider") == enemy
+	check(not parallel_hit, "chest-parallel ray misses the crosshair target")
+	var before: float = enemy.hp
+	app._perform_attack(player, {"weapon": "pistol", "origin": aim_from, "direction": aim_dir})
+	check(enemy.hp < before, "shot from the muzzle hits the crosshair target")
+	app.spawns.enemies.erase(enemy.entity_id)
+	enemy.queue_free()
+	player.equip("knife")
+	player.aiming = false
+	var inventory: InventoryModel = app.session.players["host"].inventory
+	inventory.remove_item("pistol", inventory.count_item("pistol"))
+	inventory.magazines.erase("pistol")
+	app.session._cooldowns.erase("host")
 
 
 func _ground_y(from: Vector3) -> float:
