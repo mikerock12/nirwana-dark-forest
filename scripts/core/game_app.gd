@@ -389,16 +389,18 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 	var flying_kick: bool = bool(payload.get("flying_kick", false)) and str(weapon["kind"]) == "melee"
 	actor.visual.action("flying_kick" if flying_kick else ("shoot" if weapon["kind"] == "firearm" else "attack"))
 	var eye := 0.85 if flying_kick else (0.32 if actor.prone else (0.85 if actor.crouched else 1.4))
-	var origin := actor.global_position + Vector3.UP * eye
 	var direction := -actor.visual.global_basis.z
 	var requested: Variant = payload.get("direction", direction)
 	if requested is Vector3 and is_finite(requested.x) and is_finite(requested.y) and is_finite(requested.z) and requested.length_squared() > 0.1:
 		direction = requested.normalized()
-		actor.visual.rotation.y = atan2(-direction.x, -direction.z)
+	var reach := float(weapon.get("range", 2.0)) + (0.45 if flying_kick else 0.0)
+	var solved := actor.shot_from_aim(payload.get("origin"), direction, reach)
+	direction = solved["direction"]
+	actor.visual.rotation.y = atan2(-direction.x, -direction.z)
 	var any_hit := false
 	if weapon["kind"] == "firearm":
 		var pellets := int(weapon.get("pellets", 1))
-		var muzzle := actor.muzzle_position()
+		var muzzle: Vector3 = solved["origin"]
 		for i in pellets:
 			var shot := direction
 			if pellets > 1:
@@ -407,8 +409,8 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 				shot = (direction + right * _combat_rng.randf_range(-0.055, 0.055) + up * _combat_rng.randf_range(-0.055, 0.055)).normalized()
 			var mask := 1 | 4 | 8
 			if session.rules.get("friendly_fire", false): mask |= 2
-			var end := origin + shot * float(weapon["range"])
-			var query := PhysicsRayQueryParameters3D.create(origin, end, mask)
+			var end := muzzle + shot * float(weapon["range"])
+			var query := PhysicsRayQueryParameters3D.create(muzzle, end, mask)
 			query.exclude = [actor.get_rid()]
 			var hit := get_world_3d().direct_space_state.intersect_ray(query)
 			if not hit.is_empty():
@@ -424,7 +426,7 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 	else:
 		var shape := SphereShape3D.new()
 		shape.radius = 1.05 if flying_kick else 0.9
-		var reach := float(weapon["range"]) + (0.45 if flying_kick else 0.0)
+		var origin := actor.global_position + Vector3.UP * eye
 		var query := PhysicsShapeQueryParameters3D.new()
 		query.shape = shape
 		query.transform = Transform3D(Basis.IDENTITY, origin + direction * reach * (0.8 if flying_kick else 0.65))

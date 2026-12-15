@@ -19,7 +19,7 @@ func _initialize() -> void:
 		var ratio: float = await _slip(str(case[0]), float(case[1]))
 		check(ratio < 0.3, "%s at %.1f m/s keeps planted feet (slip %.2f)" % [case[0], case[1], ratio])
 	await _action_survives_locomotion()
-	_stance_checks()
+	await _stance_checks()
 	print("ANIMATION_QA checks=%d failures=%d" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
 
@@ -113,9 +113,30 @@ func _stance_checks() -> void:
 	check(absf(visual.scale.y - 1.0) < 0.01, "crouch does not scale the model")
 	check(visual.stance_name() == "crouch", "crouch pose is active")
 	check(visual._stance != null and visual._stance._upper.size() == 2 and visual._stance._lower.size() == 2, "crouch can bend both legs")
+	await process_frame
+	await process_frame
+	var skeleton := _skeleton(visual)
+	var knee: int = visual._stance._upper[0]
+	var bend := _override_angle(skeleton, knee)
+	for i in 20:
+		await process_frame
+	var later := _override_angle(skeleton, knee)
+	check(bend > 0.8 and bend < 2.4, "crouch bends the leg once (%.2f rad)" % bend)
+	check(absf(later - bend) < 0.2, "crouch pose does not spin (delta %.2f)" % absf(later - bend))
 	visual.set_stance(false, true, 1.0)
 	check(visual.stance_name() == "prone" and visual.current == "Lie_Idle", "prone uses the lie clip")
 	check(absf(visual.scale.y - 1.0) < 0.01, "prone does not scale the model")
+	visual.position = Vector3.ZERO
+	for i in 12:
+		visual.set_stance(false, true, 1.0 / 60.0)
+		await process_frame
+	var lowest := INF
+	for i in skeleton.get_bone_count():
+		var bone := skeleton.get_bone_name(i).to_lower()
+		if bone.begins_with("ik") or bone.begins_with("control") or "kneeik" in bone:
+			continue
+		lowest = minf(lowest, (skeleton.global_transform * skeleton.get_bone_global_pose(i).origin).y)
+	check(lowest > -0.08, "prone bones stay above the floor (lowest %.3f)" % lowest)
 	visual.queue_free()
 
 
@@ -142,6 +163,12 @@ func _point(foot: Array) -> Vector3:
 	var mesh: MeshInstance3D = foot[0]
 	var box: AABB = mesh.get_aabb()
 	return mesh.global_transform * (box.position + Vector3(box.size.x * 0.5, 0.0, box.size.z * 0.5))
+
+
+func _override_angle(skeleton: Skeleton3D, idx: int) -> float:
+	var base := skeleton.get_bone_global_pose_no_override(idx).basis
+	var posed := skeleton.get_bone_global_pose(idx).basis
+	return (base.inverse() * posed).get_euler().length()
 
 
 func _skeleton(node: Node) -> Skeleton3D:
