@@ -2,6 +2,14 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.9] — 2026-12-22
+
+### Corrigido
+
+- Agachar e deitar mantêm o sobrevivente voltado para a frente e apoiado no chão, sem girar de lado nem flutuar, tanto no Windows quanto no Android.
+- A lanterna permanece sempre presa na mão esquerda (`handslot_l`), nunca dentro do ombro nem flutuando acima do corpo, acompanhando naturalmente o movimento das mãos e dos braços ao andar, correr, agachar e rastejar.
+- Ao acionar a mira (botão direito/LT no Windows ou botão MIRAR no Android), a câmera é deslocada para a frente da cabeça em visão em primeira pessoa (FPS), exibindo apenas a arma equipada e as mãos do sobrevivente (e a lanterna na mão esquerda quando acesa); ao soltar/desativar a mira, retorna à câmera em terceira pessoa.
+
 ## [1.0.8] — 2026-12-14
 
 ### Corrigido

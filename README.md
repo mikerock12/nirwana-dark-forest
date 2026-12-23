@@ -1,6 +1,6 @@
 # Nirwana: Dark Forest
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.8-b45f3c)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.9-b45f3c)
 ![CI](https://github.com/mikerock12/nirwana-dark-forest/actions/workflows/ci.yml/badge.svg)
 ![Windows](https://img.shields.io/badge/Windows-x64-3f6f58)
 ![Android](https://img.shields.io/badge/Android-ARM64-3f6f58)
@@ -12,9 +12,9 @@ Survival horror 3D em terceira pessoa da **Smells Like Tech**, para Windows e An
 
 ![Estrada asfaltada da versão 1.0.5 com pista contínua, acostamento e tráfego](docs/media/road-1-0-5.png)
 
-![Lanterna visível na mão da sobrevivente e contador de FPS da versão 1.0.5](docs/media/flashlight-1-0-5.png)
+![Lanterna sempre na mão do sobrevivente e contador de FPS da versão 1.0.9](docs/media/flashlight-hand-1-0-9.png)
 
-![Mira deslocada e projétil luminoso animado na versão 1.0.5](docs/media/aim-projectile-1-0-5.png)
+![Mira em primeira pessoa (FPS) com arma, mãos e lanterna na versão 1.0.9](docs/media/fps-aim-1-0-9.png)
 
 ![Menu principal da versão 1.0.2](docs/media/menu-1-0-2.png)
 
@@ -27,7 +27,7 @@ Survival horror 3D em terceira pessoa da **Smells Like Tech**, para Windows e An
 - Dia virtual padrão de 24 minutos, oito luas, quatro estações, chuva, tempestade, neblina e neve.
 - Score idempotente, estatísticas, recordes e histórico local exportável.
 - Tutorial PT-BR, remapeamento, gamepad e controles de toque multitouch (analógico flutuante, câmera/mira por arrasto, botões em arco para o polegar) personalizáveis.
-- Lanterna visível na mão ou no cinto, mira móvel, projéteis animados e contador de FPS opcional amarelo com contorno preto.
+- Lanterna sempre na mão esquerda acompanhando naturalmente mãos e braços, mira em primeira pessoa (FPS) com arma e mãos visíveis retornando à terceira pessoa ao soltar, projéteis animados e contador de FPS opcional amarelo com contorno preto.
 - Trilha sonora original por momento (menu, dia, noite, inverno, combate e resultados), efeitos de armas, passos, monstros, itens, clima e fogo.
 - LAN host-authoritative com descoberta UDP, IP manual, reconexão e resultado confirmado.
 
@@ -109,7 +109,8 @@ A assinatura exige `NDF_KEYSTORE`, `NDF_KEYSTORE_PASSWORD`, `NDF_KEY_ALIAS` e `N
 ## Testes e arquitetura
 
 - `tests/domain_qa.gd`: 61 verificações de regras, score, inventário, relógio e persistência.
-- `tests/integration_qa.gd`: 117 verificações na cena real, combate, projéteis, lanterna, veículos, menus com Esc, FPS, terreno, inventário, pausa, lobby, HUD e multitouch com escala.
+- `tests/integration_qa.gd`: 143 verificações na cena real, combate, mira FPS, projéteis, lanterna na mão, postura (agachar/deitar), veículos, menus com Esc, FPS, terreno, inventário, pausa, lobby, HUD e multitouch com escala.
+- `tests/animation_qa.gd`: 31 verificações de passada sem deslize, postura de frente sem girar/deitar de lado e movimento natural da lanterna na mão.
 - `tests/network_protocol_qa.gd`: fragmentação, perda, duplicidade, reordenação e entradas inválidas.
 - `tests/network_qa.gd`: dois processos completos, host/cliente, reconexão, resultado e ACK.
 
