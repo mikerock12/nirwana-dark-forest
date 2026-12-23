@@ -124,7 +124,8 @@ func _stance_checks() -> void:
 	check(bend > 0.8 and bend < 2.4, "crouch bends the leg once (%.2f rad)" % bend)
 	check(absf(later - bend) < 0.2, "crouch pose does not spin (delta %.2f)" % absf(later - bend))
 	visual.set_stance(false, true, 1.0)
-	check(visual.stance_name() == "prone" and visual.current == "Lie_Idle", "prone uses the lie clip")
+	check(visual.stance_name() == "prone", "prone stance is active")
+	check(visual.facing.rotation.x > 1.0 and absf(visual.facing.rotation.z) < 0.05, "prone lies face-down instead of sideways")
 	check(absf(visual.scale.y - 1.0) < 0.01, "prone does not scale the model")
 	visual.position = Vector3.ZERO
 	for i in 12:
@@ -137,6 +138,21 @@ func _stance_checks() -> void:
 			continue
 		lowest = minf(lowest, (skeleton.global_transform * skeleton.get_bone_global_pose(i).origin).y)
 	check(lowest > -0.08, "prone bones stay above the floor (lowest %.3f)" % lowest)
+	# Flashlight stays in left hand and swings naturally with arm motion.
+	visual.set_stance(false, false, 1.0)
+	var light := SpotLight3D.new()
+	visual.attach_flashlight(light)
+	check(visual.flashlight_model.get_parent().name.to_lower().begins_with("handslot"), "flashlight stays in left hand when off")
+	visual.set_flashlight(true)
+	check(visual.flashlight_model.get_parent().name.to_lower().begins_with("handslot"), "flashlight stays in left hand when on")
+	var hand_start := visual.flashlight_model.global_position
+	var basis_start := visual.flashlight_model.global_basis.z
+	for i in 24:
+		visual.global_position += Vector3(0, 0, -2.5 * DT)
+		visual.locomotion(false, DT)
+		await process_frame
+	var basis_moved := visual.flashlight_model.global_basis.z.angle_to(basis_start)
+	check(visual.flashlight_model.global_position.distance_to(hand_start) > 0.3 and basis_moved > 0.15, "flashlight moves naturally with arm swing (rot %.2f rad)" % basis_moved)
 	visual.queue_free()
 
 

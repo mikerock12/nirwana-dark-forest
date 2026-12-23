@@ -5,7 +5,7 @@
 | Ação | Padrão |
 |---|---|
 | Mover | WASD / analógico esquerdo do gamepad |
-| Câmera e retículo | Mouse / analógico direito; ao mirar, o retículo também se move dentro da área útil da tela |
+| Câmera e mira | Mouse / analógico direito; ao mirar, a câmera vai para a frente da cabeça em visão FPS exibindo apenas a arma equipada e as mãos, retornando para terceira pessoa ao soltar |
 | Atacar/atirar | Botão esquerdo / RT |
 | Mirar | Botão direito / LT |
 | Correr | Shift / L3 |
@@ -27,7 +27,7 @@ As ações principais podem ser remapeadas em Configurações. FOV, sensibilidad
 ## Android
 
 - **Mover:** toque e arraste em qualquer ponto da metade esquerda; o analógico aparece sob o dedo. Empurrar até a borda ativa a corrida (aparece CORRENDO).
-- **Câmera e mira:** arraste o dedo na metade direita. O dedo que segura ATACAR ou MIRAR também gira a câmera e desloca o retículo, então dá para mirar e atirar ao mesmo tempo. Touchpads que emitem movimento de mouse também são aceitos; eventos de mouse gerados pelo próprio toque são ignorados para não girar a câmera ao usar o analógico. A sensibilidade fica em Configurações → Sensibilidade da câmera no toque.
+- **Câmera e mira:** arraste o dedo na metade direita. O dedo que segura ATACAR ou MIRAR também gira a câmera, permitindo mirar em visão FPS (arma e mãos à frente da cabeça) e atirar ao mesmo tempo; ao desativar MIRAR, volta para terceira pessoa. Touchpads que emitem movimento de mouse também são aceitos; eventos de mouse gerados pelo próprio toque são ignorados para não girar a câmera ao usar o analógico. A sensibilidade fica em Configurações → Sensibilidade da câmera no toque.
 - **Polegar direito:** ATACAR (botão grande no canto; segure para disparar com a submetralhadora), MIRAR (alterna), RECARREGAR, ESQUIVAR, PULAR, TROCAR ARMA (mostra a arma atual), PEGAR (acende quando há item perto) e AGACHAR (toque para agachar, outro toque ou segurar para deitar).
 - **Topo da tela:** LUZ (lanterna), CURAR, MOCHILA e MENU.
 - Mira assistida leve ajuda a acertar monstros próximos ao centro da tela; o personagem se vira para o alvo ao atacar.

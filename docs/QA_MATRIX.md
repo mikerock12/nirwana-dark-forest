@@ -44,8 +44,8 @@ Estados: **PASS** = evidência executada no ambiente indicado; **PARCIAL** = som
 ## Evidências automatizadas atuais
 
 - Domínio: 61 checks, zero falhas.
-- Animação: 24 checks — deslizamento dos pés abaixo de 30% para sobreviventes, bruxa, zumbis, vampiro, cervo, coelho e javali em velocidades reais; tiro correndo em camadas, morte e retorno.
-- Integração: 117 checks, incluindo lanterna na mão/cinto e replicação, mouse/touchpad, retículo móvel, `Esc` no inventário/pausa/configurações, FPS amarelo com contorno, projétil animado, asfalto com UV/normal/rugosidade molhada, contato da grama com o triângulo do terreno, loot, fauna, tráfego, menus, tutorial, inventário, pausa, lobby, escala touch, ações de UI, corrida, arrasto de câmera, troca de arma e orientação do personagem.
+- Animação: 31 checks — deslizamento dos pés abaixo de 30% para sobreviventes, bruxa, zumbis, vampiro, cervo, coelho e javali em velocidades reais; agachar/deitar de frente sem girar de lado; lanterna presa na mão esquerda acompanhando o balanço do braço; tiro correndo em camadas, morte e retorno.
+- Integração: 143 checks, incluindo mira FPS à frente da cabeça (exibindo apenas arma e mãos, com retorno para terceira pessoa ao soltar, no Windows e no toque Android), lanterna sempre na mão esquerda e replicação, postura agachada/deitada de frente, mouse/touchpad, `Esc` no inventário/pausa/configurações, FPS amarelo com contorno, projétil animado, asfalto com UV/normal/rugosidade molhada, contato da grama com o triângulo do terreno, loot, fauna, tráfego, menus, tutorial, inventário, pausa, lobby, escala touch, ações de UI, corrida, arrasto de câmera, troca de arma e orientação do personagem.
 - Protocolo: 10 checks, zero falhas.
 - LAN: dois processos exit 0; input, snapshot, reconexão, match_id, ACK e persistência única.
 
