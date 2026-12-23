@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.12] — 2026-12-23
+
+### Corrigido
+
+- Co-op local via Wi-Fi (Windows e Android) — fim do travamento do 2º jogador no spawn ou em cantos: `ForestWorld.player_spawn_position(index)` agora calcula a altura exata do solo (`surface_height_at`) para cada participante e evita árvores/cabanas (antes o 2º jogador nascia usando o `y` do 1º jogador, ficando enterrado em 49% das seeds até 1,36 m abaixo do terreno).
+- Respawn seguro e resgate anti-afundamento: `safe_position()` passa a evitar todos os troncos de árvores (`tree_obstacles`) além de cabanas, estrada e rios; `SurvivorController._recover_from_terrain()` resgata imediatamente qualquer jogador que desça abaixo da superfície do terreno e `_settle_feet()` amplia a busca vertical para 1,6 m.
+- Prevenção de encurralamento em cantos e paredes: `floor_block_on_wall = false` com deslizamento suave em paredes, cápsula de monstros/animais não trava mais o jogador contra cantos, mesa das cabanas encostada na parede para eliminar o vão estreito atrás dela, e desengate automático (`_unstick_from_walls()`) ao deitar/levantar perto de paredes.
+- Resiliência de rede e controles touch no co-op: `MatchRules.PROTOCOL_VERSION` incrementado para `2` para impedir conexão silenciosa entre versões incompatíveis; `_last_sequences` limpo no início/reinício de partida; postura sincronizada diretamente por estado (`posture`) com pacote de `held` compacto; reconexão automática em primeiro plano a cada 2,5 s após queda rápida de Wi-Fi; liberação automática de dedos presos no `TouchControls` em perda de foco/pausa/inventário ou reaproveitamento de índice de toque no Android; cursor sempre visível no tutorial/menus no Windows.
+
 ## [1.0.11] — 2026-12-23
 
 ### Corrigido

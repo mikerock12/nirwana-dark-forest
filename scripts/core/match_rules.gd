@@ -1,7 +1,7 @@
 class_name MatchRules
 extends RefCounted
 
-const PROTOCOL_VERSION := 1
+const PROTOCOL_VERSION := 2
 const RULES_VERSION := "1.0.0"
 const CONTENT_VERSION := "forest-1"
 const DEFAULT_PORT := 24560

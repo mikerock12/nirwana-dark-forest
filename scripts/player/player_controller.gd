@@ -83,12 +83,13 @@ func setup(id: String, model: String, local: bool, authority: bool, game: GameSe
 	session = game
 	world = terrain
 	collision_layer = 2
-	# Never collide player-vs-player (layer 2): prevents co-op capsule shoving/vibration and doorway blocking.
-	collision_mask = 1 | 4 | 8 | 16
+	# Collide with static world (1) and vehicles (16); never allow players, monsters or fauna to pin a survivor in a corner.
+	collision_mask = 1 | 16
 	motion_mode = MOTION_MODE_GROUNDED
 	up_direction = Vector3.UP
 	floor_stop_on_slope = true
-	floor_block_on_wall = true
+	floor_block_on_wall = false
+	wall_min_slide_angle = deg_to_rad(5.0)
 	floor_constant_speed = true
 	floor_max_angle = deg_to_rad(48)
 	safe_margin = 0.006
@@ -235,6 +236,7 @@ func _physics_process(delta: float) -> void:
 		_try_step(Vector3(velocity.x, 0.0, velocity.z))
 	move_and_slide()
 	_settle_feet()
+	_recover_from_terrain()
 	if is_local and not is_authority and has_network_target:
 		# Smoothly reconcile local client prediction with authoritative host position without jarring jitter.
 		var err := global_position.distance_to(network_target)
@@ -249,6 +251,8 @@ func _physics_process(delta: float) -> void:
 	elif aiming:
 		visual.rotation.y = lerp_angle(visual.rotation.y, yaw, 1.0 - exp(-12.0 * delta))
 	_sync_collider_pose()
+	if prone and _capsule_embedded():
+		_unstick_from_walls()
 	visual.set_stance(crouched, prone, delta)
 	visual.locomotion(aiming, delta)
 	_sync_aim_view(delta)
@@ -299,7 +303,10 @@ func _read_input(delta: float) -> Dictionary:
 			yaw = float(remote_input["yaw"])
 		if remote_input.has("pitch"):
 			pitch = clampf(float(remote_input["pitch"]), -1.1, 1.15)
-		return {"move": remote_input.get("move", Vector2.ZERO), "look": Vector2.ZERO, "held": held, "just": just}
+		var out := {"move": remote_input.get("move", Vector2.ZERO), "look": Vector2.ZERO, "held": held, "just": just}
+		if remote_input.has("posture"):
+			out["posture"] = str(remote_input["posture"])
+		return out
 	var held: Dictionary = {}
 	var just: Array = []
 	for action in InputBindings.ACTIONS:
@@ -470,6 +477,10 @@ func set_remote_input(value: Dictionary) -> void:
 		remote_input["pitch"] = clampf(float(value["pitch"]), -1.1, 1.15)
 	var held: Variant = value.get("held", {})
 	remote_input["held"] = held if held is Dictionary else {}
+	if value.has("posture"):
+		var posture := str(value["posture"])
+		if posture in ["stand", "crouch", "prone"]:
+			remote_input["posture"] = posture
 	var just: Variant = value.get("just", [])
 	if just is Array:
 		var queued: Array = remote_input.get("just", [])
@@ -565,6 +576,11 @@ func _apply_floor_policy() -> void:
 
 
 func _update_posture(input: Dictionary, delta: float) -> void:
+	if not is_local and is_authority and input.has("posture"):
+		var desired := str(input["posture"])
+		if desired != posture_name():
+			_set_posture(desired)
+		return
 	if input["just"].has("crouch"):
 		if prone:
 			_set_posture("stand")
@@ -589,10 +605,13 @@ func _set_posture(next: String) -> void:
 	elif next == "crouch":
 		height = CROUCH_HEIGHT
 	if height > body_height() + 0.02 and not _space_for(height, radius):
-		return
+		if not _unstick_from_walls() or not _space_for(height, radius):
+			return
 	prone = next == "prone"
 	crouched = next != "stand"
 	_apply_capsule()
+	if prone and _capsule_embedded():
+		_unstick_from_walls()
 
 
 func _space_for(height: float, radius: float) -> bool:
@@ -741,7 +760,7 @@ func _settle_feet() -> void:
 	var space := get_world_3d().direct_space_state
 	if space == null:
 		return
-	var top := global_position + Vector3.UP * 0.55
+	var top := global_position + Vector3.UP * 1.6
 	var query := PhysicsRayQueryParameters3D.create(top, global_position + Vector3.DOWN * 0.45, 1)
 	query.exclude = [get_rid()]
 	var hit := space.intersect_ray(query)
@@ -749,7 +768,30 @@ func _settle_feet() -> void:
 		return
 	var sink := float(hit.position.y) - global_position.y
 	if sink > 0.06:
-		global_position.y += minf(sink, 0.25)
+		global_position.y += minf(sink, 0.6)
+
+
+## Guarantees a survivor can never fall or remain trapped underneath the one-sided terrain mesh.
+func _recover_from_terrain() -> void:
+	if world == null:
+		return
+	var ground_y := world.surface_height_at(global_position.x, global_position.z)
+	if global_position.y < ground_y - 0.25:
+		global_position.y = ground_y + 0.08
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+
+
+func _unstick_from_walls() -> bool:
+	var origin := global_position
+	for dist in [0.25, 0.45, 0.7]:
+		for i in 8:
+			var angle := float(i) * TAU / 8.0
+			global_position = origin + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+			if not _capsule_embedded():
+				return true
+	global_position = origin
+	return false
 
 
 func _lift_if_embedded() -> void:
@@ -784,10 +826,17 @@ func input_packet() -> Dictionary:
 	for act in input["just"]:
 		if act in ["jump", "dodge", "crouch"] and act not in outgoing_just and outgoing_just.size() < 8:
 			outgoing_just.append(act)
+	var held_src: Dictionary = input.get("held", {})
+	var compact_held := {
+		"aim": bool(held_src.get("aim", false)),
+		"sprint": bool(held_src.get("sprint", false)),
+		"crouch": bool(held_src.get("crouch", false)),
+	}
 	return {
 		"move": [snappedf(input["move"].x, 0.001), snappedf(input["move"].y, 0.001)],
 		"yaw": snappedf(yaw, 0.001),
 		"pitch": snappedf(pitch, 0.001),
-		"held": input["held"],
+		"posture": posture_name(),
+		"held": compact_held,
 		"just": outgoing_just,
 	}
