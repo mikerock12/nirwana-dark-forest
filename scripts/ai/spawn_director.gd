@@ -6,6 +6,7 @@ signal hazard_created(position: Vector3, radius: float, remaining: float)
 
 var session: GameSession
 var world: ForestWorld
+var is_authority := true
 const START_ANIMALS := 22
 const MAX_ANIMALS := 30
 const ANIMAL_INTERVAL := 7.0
@@ -33,7 +34,7 @@ func configure(game: GameSession, terrain: ForestWorld, participants: Array) -> 
 
 
 func _physics_process(delta: float) -> void:
-	if session == null or session.ended or players.is_empty(): return
+	if not is_authority or session == null or session.ended or players.is_empty(): return
 	_spawn_left -= delta
 	_animal_left -= delta
 	if _spawn_left <= 0.0:

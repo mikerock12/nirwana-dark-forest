@@ -27,6 +27,7 @@ var _capture_path := ""
 var _network_message := ""
 var _host_lost_msec := 0
 var _last_items_signature := ""
+var _last_inventory_signatures: Dictionary = {}
 const ITEM_SOUNDS := {"medkit": "medkit", "bandage": "bandage", "water": "drink", "fruit": "eat", "canned_food": "eat", "cooked_meat": "eat", "raw_meat": "eat"}
 const MONSTER_TINT := {"zombie": Color("7fd36b"), "vampire": Color("ff3048"), "witch": Color("b46bff"), "werewolf": Color("ffb347")}
 var _enemy_audio: Dictionary = {}
@@ -103,6 +104,7 @@ func _connect_network() -> void:
 	network.match_started.connect(_start_match)
 	network.input_received.connect(_on_network_input)
 	network.snapshot_received.connect(_apply_snapshot)
+	network.state_received.connect(_apply_reliable_state)
 	network.event_received.connect(_on_network_event)
 	network.result_received.connect(_on_network_result)
 	network.rooms_changed.connect(ui.update_rooms)
@@ -185,12 +187,19 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 	_step_distance.clear()
 	_step_last.clear()
 	_player_hp.clear()
+	_last_items_signature = ""
+	_last_inventory_signatures.clear()
 	audio.play_ui("ui_start", -6.0)
+	var is_host := network.role != "client"
+	spawns.is_authority = is_host
+	traffic.is_authority = is_host
 	spawns.configure(session, world, controllers.values())
 	traffic.players = controllers.values()
-	for i in 7: spawns._spawn_enemy()
-	for i in SpawnDirector.START_ANIMALS: spawns.spawn_animal()
-	_scatter_loot()
+	if is_host:
+		for i in 7: spawns._spawn_enemy()
+		for i in SpawnDirector.START_ANIMALS: spawns.spawn_animal()
+		_scatter_loot()
+		_snapshot_left = 0.0
 	ui.show_game(session, local_id, controllers[local_id])
 	DisplayServer.screen_set_keep_on(true)
 	if not settings.values.get("tutorial_seen", false) and "--qa-play" not in OS.get_cmdline_user_args():
@@ -273,7 +282,8 @@ func _physics_process(delta: float) -> void:
 		_top_up_loot(delta)
 		_snapshot_left -= delta
 		if network.role == "host" and _snapshot_left <= 0.0:
-			_snapshot_left = 0.05
+			_snapshot_left = 1.0 / 30.0
+			_sync_reliable_state()
 			network.broadcast_snapshot(_make_snapshot())
 		_check_disconnected()
 	else:
@@ -326,11 +336,25 @@ func _update_prompt() -> void:
 
 func _on_player_command(player_id: String, action: String, payload: Dictionary) -> void:
 	if player_id != local_id: return
-	if action in ["flashlight_toggled", "weapon_switched"]:
+	if action == "flashlight_toggled":
 		if controllers.has(player_id):
-			audio.play_at("flashlight" if action == "flashlight_toggled" else "pickup_weapon", controllers[player_id].global_position, -6.0, 12.0)
+			audio.play_at("flashlight", controllers[player_id].global_position, -6.0, 12.0)
+		if network.role == "client":
+			network.send_event("flashlight", {"enabled": bool(payload.get("enabled", false))})
+		return
+	if action == "weapon_switched":
+		if controllers.has(player_id):
+			audio.play_at("pickup_weapon", controllers[player_id].global_position, -6.0, 12.0)
+		if network.role == "client":
+			network.send_event("weapon_switch", {"weapon": str(payload.get("weapon", controllers[player_id].equipped if controllers.has(player_id) else "knife"))})
 		return
 	if network.role == "client":
+		if action == "attack" and controllers.has(player_id):
+			var actor: SurvivorController = controllers[player_id]
+			var weapon_id := str(payload.get("weapon", actor.equipped))
+			var is_firearm: bool = session != null and session.weapons.get(weapon_id, {}).get("kind") == "firearm"
+			var flying_kick: bool = bool(payload.get("flying_kick", false)) and not is_firearm
+			actor.trigger_fps_action("flying_kick" if flying_kick else ("shoot" if is_firearm else "attack"))
 		network.send_event(action, payload)
 	else:
 		_execute_command(player_id, action, payload)
@@ -376,6 +400,12 @@ func _execute_command(player_id: String, action: String, payload: Dictionary) ->
 			if id != "":
 				_create_pickup(id)
 				audio.play_at("drop", pos, -2.0, 20.0)
+		"weapon_switch":
+			var requested_weapon := str(payload.get("weapon", ""))
+			if session.weapons.has(requested_weapon) and session.players[player_id].inventory.count_item(requested_weapon) > 0:
+				actor.equip(requested_weapon)
+		"flashlight":
+			actor.set_flashlight(bool(payload.get("enabled", false)))
 		"ping":
 			audio.play_at("ping", actor.global_position, -4.0, 90.0)
 			ui.hud.notify("%s marcou uma posição." % session.players[player_id].display_name)
@@ -399,14 +429,18 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 	if requested is Vector3 and is_finite(requested.x) and is_finite(requested.y) and is_finite(requested.z) and requested.length_squared() > 0.1:
 		direction = requested.normalized()
 	var reach := float(weapon.get("range", 2.0)) + (0.45 if flying_kick else 0.0)
+	actor.visual.rotation.y = atan2(-direction.x, -direction.z)
+	actor.visual.force_update_transform()
 	var solved := actor.shot_from_aim(payload.get("origin"), direction, reach)
 	direction = solved["direction"]
-	actor.visual.rotation.y = atan2(-direction.x, -direction.z)
 	var any_hit := false
+	var last_end := actor.global_position + Vector3.UP * eye + direction * reach
+	var last_normal := Vector3.UP
 	if weapon["kind"] == "firearm":
 		var pellets := int(weapon.get("pellets", 1))
 		var ray_origin: Vector3 = solved["origin"]
 		var muzzle: Vector3 = solved.get("muzzle", ray_origin)
+		var max_range := float(weapon["range"])
 		for i in pellets:
 			var shot := direction
 			if pellets > 1:
@@ -415,16 +449,37 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 				shot = (direction + right * _combat_rng.randf_range(-0.055, 0.055) + up * _combat_rng.randf_range(-0.055, 0.055)).normalized()
 			var mask := 1 | 4 | 8
 			if session.rules.get("friendly_fire", false): mask |= 2
-			var end := ray_origin + shot * float(weapon["range"])
+			var end := ray_origin + shot * max_range
 			var query := PhysicsRayQueryParameters3D.create(ray_origin, end, mask)
 			query.exclude = [actor.get_rid()]
 			var hit := get_world_3d().direct_space_state.intersect_ray(query)
+			var landed := false
+			var hit_pos := end
+			var hit_normal := Vector3.UP
 			if not hit.is_empty():
-				end = hit["position"]
-				var landed := _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false)
-				any_hit = landed or any_hit
-				if i < 3: Vfx.impact(self, hit["position"], hit.get("normal", Vector3.UP), landed, settings.values["reduced_blood"])
-				if landed and i == 0: audio.play_at("hit", hit["position"], -4.0, 30.0)
+				hit_pos = hit["position"]
+				hit_normal = hit.get("normal", Vector3.UP)
+				landed = _damage_hit(hit.get("collider"), actor, float(weapon["damage"]), false)
+			if not landed:
+				# Authoritative forgiveness sweep along the verified aim ray (and shot ray):
+				# compensates for Wi-Fi motion latency while strictly respecting walls and range.
+				var max_dist := ray_origin.distance_to(hit_pos)
+				var aim_from: Vector3 = solved.get("aim_origin", ray_origin)
+				var aim_dir: Vector3 = solved.get("aim_direction", shot)
+				var forgiving := _forgiving_firearm_target(aim_from, aim_dir, minf(max_range, max_dist + 1.5), actor)
+				if forgiving.is_empty():
+					forgiving = _forgiving_firearm_target(ray_origin, shot, max_dist, actor)
+				if not forgiving.is_empty():
+					hit_pos = forgiving["position"]
+					hit_normal = -shot
+					landed = _damage_hit(forgiving["collider"], actor, float(weapon["damage"]), false)
+			any_hit = landed or any_hit
+			end = hit_pos
+			last_end = end
+			last_normal = hit_normal
+			if (not hit.is_empty() or landed) and i < 3:
+				Vfx.impact(self, end, hit_normal, landed, settings.values["reduced_blood"])
+			if landed and i == 0: audio.play_at("hit", end, -4.0, 30.0)
 			Vfx.projectile(self, muzzle, end)
 		spawns.alert(actor.global_position, float(weapon["noise"]))
 		audio.play_at(str(weapon.get("sound", weapon_id)), actor.global_position, 0.0, 120.0, 0.04)
@@ -449,7 +504,53 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 		audio.play_at("melee", actor.global_position, -2.0, 25.0)
 		if any_hit: audio.play_at("hit", actor.global_position + direction, -1.0, 30.0)
 	if weapon["kind"] == "firearm" and any_hit: session.score.statistics[actor.player_id]["hits"] += 1
-	_present_reliable_event("attack", {"player_id": actor.player_id, "weapon": weapon_id, "flying_kick": flying_kick, "direction": [direction.x, direction.y, direction.z]})
+	_present_reliable_event("attack", {
+		"player_id": actor.player_id,
+		"weapon": weapon_id,
+		"flying_kick": flying_kick,
+		"direction": [snappedf(direction.x, 0.001), snappedf(direction.y, 0.001), snappedf(direction.z, 0.001)],
+		"end": [snappedf(last_end.x, 0.01), snappedf(last_end.y, 0.01), snappedf(last_end.z, 0.01)],
+		"hit": any_hit,
+	})
+
+
+## Authoritative host check for near-miss firearm rays caused by Wi-Fi movement latency.
+## Measures distance to the actor's full vertical body segment (legs to head), never pierces walls,
+## and checks clear line-of-sight against static world geometry (layer 1).
+func _forgiving_firearm_target(origin: Vector3, direction: Vector3, max_dist: float, shooter: SurvivorController) -> Dictionary:
+	if spawns == null or max_dist <= 0.2:
+		return {}
+	var space := get_world_3d().direct_space_state
+	var best: Dictionary = {}
+	var best_score := INF
+	var candidates: Array = spawns.enemies.values() + spawns.animals.values()
+	for node in candidates:
+		if not is_instance_valid(node): continue
+		if node is EnemyActor and node.state == "dead": continue
+		if node is AnimalActor and node.state == "dead": continue
+		var base_y: float = node.global_position.y
+		var top_y: float = base_y + (2.15 if node is EnemyActor else (0.55 if node.species == "rabbit" else 1.25))
+		var mid := Vector3(node.global_position.x, (base_y + top_y) * 0.5, node.global_position.z)
+		var to_mid := mid - origin
+		var along := to_mid.dot(direction)
+		if along < 0.15 or along > max_dist + 0.5:
+			continue
+		var closest := origin + direction * along
+		var clamped := Vector3(node.global_position.x, clampf(closest.y, base_y + 0.15, top_y), node.global_position.z)
+		var radial := closest.distance_to(clamped)
+		var tolerance := (0.62 if node is EnemyActor else 0.52)
+		if radial > tolerance:
+			continue
+		if space != null:
+			var los := PhysicsRayQueryParameters3D.create(origin, clamped, 1)
+			los.exclude = [shooter.get_rid()]
+			if not space.intersect_ray(los).is_empty():
+				continue
+		var score := along + radial * 4.0
+		if score < best_score:
+			best_score = score
+			best = {"collider": node, "position": closest}
+	return best
 
 
 func _damage_hit(target: Variant, actor: SurvivorController, damage: float, environmental: bool) -> bool:
@@ -470,6 +571,11 @@ func _present_reliable_event(event: String, data: Dictionary) -> void:
 
 
 func _present_event(event: String, data: Dictionary) -> void:
+	if event == "hazard":
+		var hp: Variant = data.get("position", [])
+		if hp is Array and hp.size() == 3:
+			_spawn_hazard_visual(Vector3(float(hp[0]), float(hp[1]), float(hp[2])), float(data.get("radius", 3.2)), float(data.get("remaining", 3.8)))
+		return
 	var id := str(data.get("player_id", ""))
 	if not controllers.has(id): return
 	var actor: SurvivorController = controllers[id]
@@ -478,6 +584,7 @@ func _present_event(event: String, data: Dictionary) -> void:
 		var firearm: bool = session.weapons.get(weapon, {}).get("kind") == "firearm"
 		actor.visual.action("flying_kick" if bool(data.get("flying_kick", false)) else ("shoot" if firearm else "attack"))
 		audio.play_at(str(session.weapons.get(weapon, {}).get("sound", weapon)) if firearm else "melee", actor.global_position, 0.0, 120.0 if firearm else 25.0, 0.04)
+		var did_hit := bool(data.get("hit", false))
 		if firearm:
 			var shot := -actor.visual.global_basis.z
 			var serialized: Variant = data.get("direction", [])
@@ -485,10 +592,25 @@ func _present_event(event: String, data: Dictionary) -> void:
 				var candidate := Vector3(float(serialized[0]), float(serialized[1]), float(serialized[2]))
 				if candidate.is_finite() and candidate.length_squared() > 0.1: shot = candidate.normalized()
 			var muzzle := actor.muzzle_position()
+			var end := muzzle + shot * float(session.weapons.get(weapon, {}).get("range", 45.0))
+			var serialized_end: Variant = data.get("end", [])
+			if serialized_end is Array and serialized_end.size() == 3:
+				var candidate_end := Vector3(float(serialized_end[0]), float(serialized_end[1]), float(serialized_end[2]))
+				if candidate_end.is_finite(): end = candidate_end
 			Vfx.muzzle_flash(self, muzzle, shot)
-			Vfx.projectile(self, muzzle, muzzle + shot * float(session.weapons.get(weapon, {}).get("range", 45.0)))
+			Vfx.projectile(self, muzzle, end)
+			if did_hit:
+				Vfx.impact(self, end, -shot, true, settings.values["reduced_blood"])
+				audio.play_at("hit", end, -4.0, 30.0)
+		elif did_hit:
+			audio.play_at("hit", actor.global_position, -1.0, 30.0)
+	elif event == "weapon_switch":
+		var w := str(data.get("weapon", ""))
+		if w != "" and actor.equipped != w:
+			actor.equip(w)
 	elif event == "reload":
 		actor.visual.action("reload")
+		actor.trigger_fps_action("reload")
 		audio.play_at("reload_shotgun" if str(data.get("weapon", "")) == "shotgun" else "reload", actor.global_position, -3.0, 25.0)
 
 
@@ -506,7 +628,9 @@ func _interact(actor: SurvivorController) -> void:
 		if pickups.has(selected): pickups[selected].queue_free()
 		pickups.erase(selected)
 		actor.visual.action("interact")
-		if session.weapons.has(item_type): actor.equip(item_type)
+		if session.weapons.has(item_type):
+			actor.equip(item_type)
+			_present_reliable_event("weapon_switch", {"player_id": actor.player_id, "weapon": item_type})
 		var sound := "pickup"
 		if session.weapons.has(item_type): sound = "pickup_weapon"
 		elif item_type.begins_with("ammo"): sound = "pickup_ammo"
@@ -562,7 +686,12 @@ func _create_pickup(id: String) -> void:
 	pickups[id] = pickup
 
 
-func _create_hazard(pos: Vector3, _radius: float, remaining: float) -> void:
+func _create_hazard(pos: Vector3, radius: float, remaining: float) -> void:
+	_spawn_hazard_visual(pos, radius, remaining)
+	_present_reliable_event("hazard", {"position": [snappedf(pos.x, 0.01), snappedf(pos.y, 0.01), snappedf(pos.z, 0.01)], "radius": radius, "remaining": remaining})
+
+
+func _spawn_hazard_visual(pos: Vector3, _radius: float, remaining: float) -> void:
 	var visual: Node3D = load("res://scripts/world/hazard_visual.gd").new()
 	var ground_y := world.surface_height_at(pos.x, pos.z) if world != null else pos.y
 	visual.position = Vector3(pos.x, ground_y + 0.06, pos.z)
@@ -770,24 +899,64 @@ func _on_network_result(summary: Dictionary) -> void:
 	ui.show_results(summary, history.best(str(summary.get("mode", "")), str(summary.get("difficulty", ""))))
 
 
+func _sync_reliable_state(force := false) -> void:
+	if session == null or network.role != "host": return
+	var payload: Dictionary = {}
+	var inventories: Dictionary = {}
+	for id in controllers:
+		if not session.players.has(id): continue
+		var inv: Dictionary = session.players[id].inventory.serialize()
+		var inv_sig := JSON.stringify(inv).sha256_text()
+		if force or _last_inventory_signatures.get(id, "") != inv_sig:
+			_last_inventory_signatures[id] = inv_sig
+			inventories[id] = inv
+	if not inventories.is_empty():
+		payload["inventories"] = inventories
+	var item_data: Array = []
+	for id in session.items:
+		var item: Dictionary = session.items[id].duplicate(true)
+		var p: Vector3 = item["position"]
+		item["position"] = [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)]
+		item["instance_id"] = id
+		item_data.append(item)
+	var items_sig := JSON.stringify(item_data).sha256_text()
+	if force or items_sig != _last_items_signature:
+		_last_items_signature = items_sig
+		payload["items"] = item_data
+	if not payload.is_empty():
+		network.broadcast_state(payload)
+
+
+func _apply_reliable_state(state: Dictionary) -> void:
+	if session == null or network.role != "client": return
+	_host_lost_msec = 0
+	var inventories: Dictionary = state.get("inventories", {})
+	for id in inventories:
+		if session.players.has(id):
+			session.players[id].inventory.restore(inventories[id], session.catalog)
+	if state.has("items"):
+		_sync_items(state.get("items", []))
+
+
 func _make_snapshot() -> Dictionary:
 	var players_data: Array = []
 	for id in controllers:
 		var controller: SurvivorController = controllers[id]
-		players_data.append({"id": id, "state": session.players[id].serialize(), "position": [controller.global_position.x, controller.global_position.y, controller.global_position.z], "yaw": controller.visual.rotation.y, "speed": Vector2(controller.velocity.x, controller.velocity.z).length() / 5.5, "aiming": controller.aiming, "equipped": controller.equipped, "posture": controller.posture_name(), "flashlight": controller.flashlight_enabled})
-	var item_data: Array = []
-	for id in session.items:
-		var item: Dictionary = session.items[id].duplicate(true)
-		item["position"] = [item["position"].x, item["position"].y, item["position"].z]
-		item["instance_id"] = id
-		item_data.append(item)
+		var serialized_state: Dictionary = session.players[id].serialize()
+		serialized_state.erase("inventory")
+		players_data.append({
+			"id": id,
+			"state": serialized_state,
+			"position": [snappedf(controller.global_position.x, 0.005), snappedf(controller.global_position.y, 0.005), snappedf(controller.global_position.z, 0.005)],
+			"yaw": snappedf(controller.visual.rotation.y, 0.01),
+			"speed": snappedf(Vector2(controller.velocity.x, controller.velocity.z).length() / 5.5, 0.02),
+			"aiming": controller.aiming,
+			"equipped": controller.equipped,
+			"posture": controller.posture_name(),
+			"flashlight": controller.flashlight_enabled,
+		})
 	var actors := spawns.snapshots()
-	var snapshot := {"players": players_data, "clock": session.clock.snapshot(), "score": session.score.serialize(), "enemies": actors["enemies"], "animals": actors["animals"], "vehicles": traffic.snapshots()}
-	var signature := JSON.stringify(item_data, "", true).sha256_text()
-	if signature != _last_items_signature:
-		_last_items_signature = signature
-		snapshot["items"] = item_data
-	return snapshot
+	return {"players": players_data, "clock": session.clock.snapshot(), "score": session.score.serialize(), "enemies": actors["enemies"], "animals": actors["animals"], "vehicles": traffic.snapshots()}
 
 
 func _apply_snapshot(snapshot: Dictionary) -> void:
@@ -803,8 +972,12 @@ func _apply_snapshot(snapshot: Dictionary) -> void:
 		if not controllers.has(id) or not session.players.has(id): continue
 		_restore_player(session.players[id], data.get("state", {}))
 		var equipped_id := str(data.get("equipped", "knife"))
-		if controllers[id].equipped != equipped_id: controllers[id].equip(equipped_id)
-		controllers[id].apply_snapshot(data)
+		var ctrl: SurvivorController = controllers[id]
+		if not ctrl.is_local:
+			if ctrl.equipped != equipped_id: ctrl.equip(equipped_id)
+		elif session.players[id].inventory.count_item(ctrl.equipped) <= 0 and ctrl.equipped != equipped_id:
+			ctrl.equip(equipped_id)
+		ctrl.apply_snapshot(data)
 	_sync_enemies(snapshot.get("enemies", []))
 	_sync_animals(snapshot.get("animals", []))
 	_sync_vehicles(snapshot.get("vehicles", []))
@@ -863,8 +1036,7 @@ func _sync_vehicles(list: Array) -> void:
 			car.setup(id, int(data.get("direction", 1)), int(data.get("variant", 0)), _last_seed, int(data.get("paint", 0)))
 			car.is_authority = false
 			traffic.vehicles[id] = car
-		var p: Array = data.get("position", [0, 0, 0])
-		traffic.vehicles[id].position = traffic.vehicles[id].position.lerp(Vector3(p[0], p[1], p[2]), 0.45)
+		traffic.vehicles[id].apply_snapshot(data)
 	for id in traffic.vehicles.keys():
 		if not present.has(id):
 			traffic.vehicles[id].queue_free()
@@ -903,6 +1075,8 @@ func _on_peer_reconnected(_peer_id: int, player_id: String) -> void:
 		session.players[player_id].connected = true
 		_disconnected.erase(player_id)
 		_last_items_signature = ""
+		_last_inventory_signatures.clear()
+		_sync_reliable_state(true)
 		network.broadcast_snapshot(_make_snapshot())
 
 
@@ -981,7 +1155,7 @@ func _notification(what: int) -> void:
 		get_tree().paused = true
 		if is_instance_valid(ui): ui.show_pause()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and network.role == "client" and network.peer == null and network.has_meta("last_address"):
-		network.join_game(network.get_meta("last_address"), settings.values["profile_name"], "female", network.reconnect_token)
+		network.join_game(network.get_meta("last_address"), settings.values["profile_name"], ui._character, network.reconnect_token)
 
 
 func _exit_tree() -> void:

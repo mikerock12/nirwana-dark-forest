@@ -1,6 +1,6 @@
 # Nirwana: Dark Forest
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.10-b45f3c)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-1.0.11-b45f3c)
 ![CI](https://github.com/mikerock12/nirwana-dark-forest/actions/workflows/ci.yml/badge.svg)
 ![Windows](https://img.shields.io/badge/Windows-x64-3f6f58)
 ![Android](https://img.shields.io/badge/Android-ARM64-3f6f58)
@@ -109,7 +109,7 @@ A assinatura exige `NDF_KEYSTORE`, `NDF_KEYSTORE_PASSWORD`, `NDF_KEY_ALIAS` e `N
 ## Testes e arquitetura
 
 - `tests/domain_qa.gd`: 61 verificações de regras, score, inventário, relógio e persistência.
-- `tests/integration_qa.gd`: 149 verificações na cena real, combate, mira FPS, projéteis, lanterna na mão, postura (agachar/deitar), apoio no solo de animais/pickups/fogueiras, veículos, menus com Esc, FPS, terreno, inventário, pausa, lobby, HUD e multitouch com escala.
+- `tests/integration_qa.gd`: 154 verificações na cena real, combate, co-op LAN (contato sem tremor entre heróis, orientação `yaw` remota, fila de pulo, reconciliação local e registro autoritativo de tiros), mira FPS, projéteis, lanterna na mão, postura (agachar/deitar), apoio no solo de animais/pickups/fogueiras, veículos, menus com Esc, FPS, terreno, inventário, pausa, lobby, HUD e multitouch com escala.
 - `tests/animation_qa.gd`: 38 verificações de passada sem deslize, apoio no chão e orientação da fauna, postura de frente sem girar/deitar de lado e movimento natural da lanterna na mão.
 - `tests/network_protocol_qa.gd`: fragmentação, perda, duplicidade, reordenação e entradas inválidas.
 - `tests/network_qa.gd`: dois processos completos, host/cliente, reconexão, resultado e ACK.

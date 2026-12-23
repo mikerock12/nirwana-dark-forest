@@ -29,6 +29,8 @@ var cruise := 20.0
 var variant := 0
 var paint := 0
 var is_authority := true
+var network_target := Vector3.ZERO
+var has_network_target := false
 var headlights: Array[SpotLight3D] = []
 var wheels: Array[MeshInstance3D] = []
 var hit_targets: Dictionary = {}
@@ -304,7 +306,18 @@ func _contact_shadow(size: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not is_authority or stopped:
+	if stopped:
+		return
+	if not is_authority:
+		if has_network_target:
+			# Extrapolate slightly along the lane and smoothly track snapshots at 60 Hz.
+			network_target.z += direction * speed * delta
+			if global_position.distance_to(network_target) > 12.0:
+				global_position = network_target
+			else:
+				global_position = global_position.lerp(network_target, 1.0 - exp(-18.0 * delta))
+			for wheel in wheels:
+				wheel.rotate_x(speed * delta / 0.4)
 		return
 	var actual_speed := speed
 	if _careful:
@@ -342,5 +355,16 @@ func set_night(night: bool) -> void:
 		light.visible = night
 
 
+func apply_snapshot(data: Dictionary) -> void:
+	speed = float(data.get("speed", speed))
+	var p: Variant = data.get("position", [0, 0, 0])
+	if p is Array and p.size() == 3:
+		var target_pos := Vector3(float(p[0]), float(p[1]), float(p[2]))
+		if not has_network_target:
+			global_position = target_pos
+		network_target = target_pos
+		has_network_target = true
+
+
 func snapshot() -> Dictionary:
-	return {"id": entity_id, "position": [global_position.x, global_position.y, global_position.z], "direction": direction, "speed": speed, "variant": variant, "paint": paint}
+	return {"id": entity_id, "position": [snappedf(global_position.x, 0.01), snappedf(global_position.y, 0.01), snappedf(global_position.z, 0.01)], "direction": direction, "speed": snappedf(speed, 0.1), "variant": variant, "paint": paint}
