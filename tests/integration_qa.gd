@@ -95,9 +95,44 @@ func _run() -> void:
 		if (app.session.items[id]["position"] as Vector3).distance_to(host_position) < 70.0: refilled += 1
 	check(refilled == 2, "loot keeps appearing around the player")
 	var close_animals := 0
+	var grounded_animals := 0
 	for animal in app.spawns.animals.values():
 		if animal.global_position.distance_to(host_position) < 70.0: close_animals += 1
+		var ground_y := app.world.surface_height_at(animal.global_position.x, animal.global_position.z)
+		if animal.global_position.y >= ground_y - 0.12 and animal.global_position.y <= ground_y + 0.35:
+			grounded_animals += 1
 	check(close_animals >= 15, "animals roam near the player (%d)" % close_animals)
+	check(grounded_animals == app.spawns.animals.size(), "all roaming animals stay on the ground (%d/%d)" % [grounded_animals, app.spawns.animals.size()])
+	var grounded_pickups := 0
+	for pickup in app.pickups.values():
+		if not is_instance_valid(pickup): continue
+		var surface := app.world.surface_height_at(pickup.global_position.x, pickup.global_position.z)
+		if absf(pickup.global_position.y - surface) <= 0.08:
+			grounded_pickups += 1
+	check(grounded_pickups == app.pickups.size() and grounded_pickups > 0, "all world pickups sit on the rendered surface (%d/%d)" % [grounded_pickups, app.pickups.size()])
+	var grounded_fires := 0
+	for fire in app.world.fire_positions:
+		var surface := app.world.surface_height_at(fire.x, fire.z)
+		if absf(fire.y - surface) <= 0.08:
+			grounded_fires += 1
+	check(grounded_fires == app.world.fire_positions.size(), "all campfires rest on the ground or cabin floor (%d/%d)" % [grounded_fires, app.world.fire_positions.size()])
+	# Walk a deer and boar across sloped forest terrain and confirm they never sink or float.
+	for species in ["deer", "boar", "rabbit"]:
+		var walker := AnimalActor.new()
+		app.spawns.add_child(walker)
+		walker.position = Vector3(28.0, app.world.surface_height_at(28.0, -35.0), -35.0)
+		walker.setup("qa-walk-" + species, species, 91, app.world)
+		walker._direction = Vector3(0.7, 0.0, 0.7).normalized()
+		walker._decision = 10.0
+		walker._flee = 3.0
+		var worst_err := 0.0
+		for i in 60:
+			walker._physics_process(1.0 / 60.0)
+			var floor_y := _ground_y(walker.global_position + Vector3.UP * 3.0)
+			if floor_y > -500.0:
+				worst_err = maxf(worst_err, absf(walker.global_position.y - floor_y))
+		check(worst_err < 0.14, "%s walks cleanly over sloped ground (max error %.3f)" % [species, worst_err])
+		walker.queue_free()
 	check(app.ui.root.size == root.get_visible_rect().size, "responsive root")
 	check(app.ui.hud.size == root.get_visible_rect().size, "responsive hud")
 	paused = true

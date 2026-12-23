@@ -221,11 +221,13 @@ func _scatter_loot() -> void:
 	var origin := world.safe_spawn
 	var starters := [["pistol", 1], ["ammo_9mm", 24], ["bandage", 2], ["wood", 3], ["fruit", 2], ["water", 1]]
 	for i in starters.size():
-		_create_session_item(starters[i][0], starters[i][1], origin + Vector3(2.2 + i * 0.75, 0, 1.4))
+		var pos := Vector3(origin.x + 2.2 + i * 0.75, 0.0, origin.z + 1.4)
+		pos.y = world.surface_height_at(pos.x, pos.z)
+		_create_session_item(starters[i][0], starters[i][1], pos)
 	for cabin in ForestWorld.CABIN_POINTS:  # every cabin hides a few supplies, often a weapon
 		for k in 3:
 			var at := Vector3(cabin.x + _loot_rng.randf_range(-2.2, 2.2), 0.0, cabin.y + _loot_rng.randf_range(-1.8, 1.8))
-			at.y = world.height_at(cabin.x, cabin.y) + 0.35
+			at.y = world.surface_height_at(at.x, at.z) + 0.03
 			var roll := _roll_loot()
 			if k == 0 and not session.weapons.has(roll[0]): roll = [["revolver", "shotgun", "machete", "axe", "bat", "rifle"][_loot_rng.randi() % 6], 1]
 			_create_session_item(roll[0], roll[1], at)
@@ -369,7 +371,7 @@ func _execute_command(player_id: String, action: String, payload: Dictionary) ->
 			var item := str(payload.get("item", ""))
 			var count := clampi(int(payload.get("count", 1)), 1, 99)
 			var pos := actor.global_position - actor.visual.global_basis.z * 1.2
-			pos.y = world.height_at(pos.x, pos.z)
+			pos.y = world.surface_height_at(pos.x, pos.z)
 			var id := session.drop_item(player_id, item, count, pos)
 			if id != "":
 				_create_pickup(id)
@@ -533,7 +535,14 @@ func _inventory_command(action: String, item_id: String, count: int) -> void:
 
 
 func _create_session_item(item: String, count: int, pos: Vector3) -> void:
-	var id := session.spawn_item(item, count, pos)
+	var grounded := pos
+	if world != null:
+		var floor_y := world.surface_height_at(pos.x, pos.z)
+		if world.is_sheltered(Vector3(pos.x, floor_y + 0.5, pos.z)):
+			grounded.y = floor_y + 0.03
+		else:
+			grounded.y = floor_y
+	var id := session.spawn_item(item, count, grounded)
 	if id != "": _create_pickup(id)
 
 
@@ -541,15 +550,23 @@ func _create_pickup(id: String) -> void:
 	if pickups.has(id) or not session.items.has(id): return
 	var data: Dictionary = session.items[id]
 	var pickup := WorldPickup.new()
-	pickup.position = data["position"]
+	var pos: Vector3 = data["position"]
+	var normal := Vector3.UP
+	if world != null:
+		var floor_y := world.surface_height_at(pos.x, pos.z)
+		pos.y = floor_y + (0.03 if world.is_sheltered(Vector3(pos.x, floor_y + 0.5, pos.z)) else 0.0)
+		normal = world.surface_normal_at(pos.x, pos.z)
+	pickup.position = pos
 	add_child(pickup)
-	pickup.setup(id, str(data["item_id"]), int(data["count"]), session.catalog[data["item_id"]]["name"])
+	pickup.setup(id, str(data["item_id"]), int(data["count"]), session.catalog[data["item_id"]]["name"], normal)
 	pickups[id] = pickup
 
 
 func _create_hazard(pos: Vector3, _radius: float, remaining: float) -> void:
 	var visual: Node3D = load("res://scripts/world/hazard_visual.gd").new()
-	visual.position = pos + Vector3.UP * 0.08
+	var ground_y := world.surface_height_at(pos.x, pos.z) if world != null else pos.y
+	visual.position = Vector3(pos.x, ground_y + 0.06, pos.z)
+	visual.ground_normal = world.surface_normal_at(pos.x, pos.z) if world != null else Vector3.UP
 	visual.remaining = remaining
 	add_child(visual)
 
@@ -825,7 +842,7 @@ func _sync_animals(list: Array) -> void:
 		if not spawns.animals.has(id):
 			var animal := AnimalActor.new()
 			spawns.add_child(animal)
-			animal.setup(id, str(data.get("species", "deer")), _last_seed)
+			animal.setup(id, str(data.get("species", "deer")), _last_seed, world)
 			animal.is_authority = false
 			spawns.animals[id] = animal
 		spawns.animals[id].apply_snapshot(data)
@@ -1025,7 +1042,7 @@ func _read_qa_args() -> void:
 ## QA/documentation only: one parked vehicle of every type along the road next to the player.
 func _qa_traffic_lineup() -> void:
 	var player: SurvivorController = controllers[local_id]
-	player.global_position = Vector3(10.5, world.height_at(10.5, 30.0) + 0.1, 30.0)
+	player.global_position = Vector3(10.5, world.surface_height_at(10.5, 30.0) + 0.05, 30.0)
 	player.yaw = deg_to_rad(28.0)
 	player.pitch = -0.18
 	for i in VehicleActor.TYPES.size():

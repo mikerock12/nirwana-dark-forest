@@ -20,8 +20,42 @@ func _initialize() -> void:
 		check(ratio < 0.3, "%s at %.1f m/s keeps planted feet (slip %.2f)" % [case[0], case[1], ratio])
 	await _action_survives_locomotion()
 	await _stance_checks()
+	await _animal_ground_checks()
 	print("ANIMATION_QA checks=%d failures=%d" % [checks, failures.size()])
 	quit(0 if failures.is_empty() else 1)
+
+
+func _animal_ground_checks() -> void:
+	for species in ["deer", "boar", "rabbit"]:
+		var visual := CharacterVisual.new()
+		root.add_child(visual)
+		visual.build(species)
+		for i in 12:
+			visual.global_position += Vector3(0, 0, -1.2 * DT)
+			visual.locomotion(false, DT)
+			await process_frame
+		visual.global_position = Vector3.ZERO
+		await process_frame
+		var skeleton := _skeleton(visual)
+		var lowest := INF
+		var highest := -INF
+		for i in skeleton.get_bone_count():
+			var bone := skeleton.get_bone_name(i).to_lower()
+			if bone.begins_with("ik") or bone.begins_with("control") or bone == "root" or bone == "main":
+				continue
+			var y := (skeleton.global_transform * skeleton.get_bone_global_pose(i).origin).y
+			lowest = minf(lowest, y)
+			highest = maxf(highest, y)
+		check(lowest >= -0.05 and lowest <= 0.25, "%s feet stay grounded instead of buried or floating (lowest %.3f)" % [species, lowest])
+		check(highest > 0.3 and highest < 1.8, "%s stands at plausible height above floor (top %.3f)" % [species, highest])
+		if species == "boar":
+			var nose := skeleton.find_bone("nose")
+			var tail := skeleton.find_bone("tail")
+			if nose >= 0 and tail >= 0:
+				var nose_z := (skeleton.global_transform * skeleton.get_bone_global_pose(nose).origin).z
+				var tail_z := (skeleton.global_transform * skeleton.get_bone_global_pose(tail).origin).z
+				check(nose_z < tail_z, "boar faces forward along -Z (nose %.2f, tail %.2f)" % [nose_z, tail_z])
+		visual.queue_free()
 
 
 func check(value: bool, name: String) -> void:
