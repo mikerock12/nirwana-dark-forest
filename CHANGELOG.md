@@ -2,6 +2,13 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.10] — 2026-12-22
+
+### Corrigido
+
+- Animais (`deer`, `boar` e `rabbit`) não afundam mais no chão ao caminhar ou correr (Windows e Android): cervos e javalis agora são normalizados pelo esqueleto animado com os cascos no nível exato do solo (`y = 0`), escala realista e orientação frontal do javali corrigida; `AnimalActor` e `EnemyActor` usam física `CharacterBody3D` aterrada com `floor_snap_length` e ajuste de apoio no solo por raycast em ladeiras.
+- Objetos do cenário e itens coletáveis não flutuam nem ficam enterrados no terreno: `surface_height_at` cobre asfalto, acostamento inclinado e malha do terreno; árvores, pedras, ruína, placas, fogueiras externas e de cabanas, pickups/loots (iniciais, cabanas, espalhados e largados), vegetação rasteira e anéis de maldição da bruxa respeitam a altura e a inclinação reais da superfície.
+
 ## [1.0.9] — 2026-12-22
 
 ### Corrigido

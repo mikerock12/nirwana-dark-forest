@@ -5,6 +5,7 @@ signal died(actor: AnimalActor)
 
 var entity_id := ""
 var species := "deer"
+var world: ForestWorld
 var visual: CharacterVisual
 var is_authority := true
 var threats: Array = []
@@ -17,24 +18,35 @@ var _dead := false
 var _age := 0.0
 var network_target := Vector3.ZERO
 var has_network_target := false
+const FLOOR_STICK := -0.2
 
 
-func setup(id: String, kind: String, seed_value: int) -> void:
+func setup(id: String, kind: String, seed_value: int, terrain: ForestWorld = null) -> void:
 	entity_id = id
 	species = kind
+	world = terrain
 	_rng.seed = seed_value ^ id.hash()
 	collision_layer = 8
 	collision_mask = 1 | 16
+	motion_mode = MOTION_MODE_GROUNDED
+	up_direction = Vector3.UP
+	floor_stop_on_slope = true
+	floor_constant_speed = true
+	floor_max_angle = deg_to_rad(52)
+	floor_snap_length = 0.24 if kind == "rabbit" else 0.34
+	safe_margin = 0.008
 	var collider := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.28 if kind == "rabbit" else 0.5
-	shape.height = 0.55 if kind == "rabbit" else 1.4
+	shape.radius = 0.22 if kind == "rabbit" else 0.42
+	shape.height = 0.52 if kind == "rabbit" else 1.2
 	collider.shape = shape
 	collider.position.y = shape.height * 0.5
 	add_child(collider)
 	visual = CharacterVisual.new()
 	add_child(visual)
 	visual.build(kind)
+	if world != null:
+		global_position.y = world.surface_height_at(global_position.x, global_position.z)
 
 
 func _physics_process(delta: float) -> void:
@@ -68,14 +80,46 @@ func _physics_process(delta: float) -> void:
 		speed = {"rabbit": 4.4, "deer": 3.4, "boar": 2.9}.get(species, 3.2)
 	elif _direction.length_squared() > 0.0:
 		speed = 0.7
+	# Steer back toward playable forest bounds and away from deep riverbeds.
+	if absf(global_position.x) > 435.0 or absf(global_position.z) > 435.0:
+		_direction = Vector3(-global_position.x, 0.0, -global_position.z).normalized()
+	elif world != null and _direction.length_squared() > 0.01:
+		var ahead := global_position + _direction * 3.0
+		if world.surface_height_at(ahead.x, ahead.z) < -1.1:
+			_direction = _direction.rotated(Vector3.UP, PI * 0.75)
 	velocity.x = _direction.x * speed
 	velocity.z = _direction.z * speed
 	velocity.y -= 22.0 * delta
-	if is_on_floor() and velocity.y < 0: velocity.y = -1.0
+	if is_on_floor() and velocity.y < 0: velocity.y = FLOOR_STICK
 	move_and_slide()
+	_settle_feet()
 	if _direction.length_squared() > 0.01:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-_direction.x, -_direction.z), 1.0 - exp(-8.0 * delta))
 	visual.locomotion(false, delta)
+
+
+func _settle_feet() -> void:
+	if not is_inside_tree():
+		return
+	var space := get_world_3d().direct_space_state
+	var ground_y := -INF
+	if space != null:
+		var top := global_position + Vector3.UP * 1.4
+		var query := PhysicsRayQueryParameters3D.create(top, global_position + Vector3.DOWN * 1.4, 1)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() and float(hit.normal.y) >= 0.45:
+			ground_y = float(hit.position.y)
+	if not is_finite(ground_y) and world != null:
+		ground_y = world.surface_height_at(global_position.x, global_position.z)
+	if not is_finite(ground_y):
+		return
+	if global_position.y < ground_y - 0.015:
+		global_position.y = ground_y
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+	elif is_on_floor() and global_position.y > ground_y + 0.06:
+		global_position.y = lerpf(global_position.y, ground_y, 0.5)
 
 
 func alert(position: Vector3, radius: float) -> void:

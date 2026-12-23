@@ -116,7 +116,7 @@ func spawn_animal() -> void:
 		if not seen: break
 		spot = world.safe_position(focus.global_position, 20.0, 65.0)
 	animal.position = spot
-	animal.setup(id, species, _rng.randi())
+	animal.setup(id, species, _rng.randi(), world)
 	animal.threats = players + enemies.values()
 	animal.died.connect(_on_animal_died)
 	animals[id] = animal

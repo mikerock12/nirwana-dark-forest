@@ -113,18 +113,23 @@ func _build_chunk(cell: Vector2i) -> Node3D:
 
 func _placement(kind: String, point: Vector3, rng: RandomNumberGenerator) -> Transform3D:
 	var yaw := Basis(Vector3.UP, rng.randf() * TAU)
+	var slope := Basis.IDENTITY
+	if world != null and kind in ["leaf", "pebble", "twig"]:
+		var up := world.surface_normal_at(point.x, point.z)
+		if absf(up.dot(Vector3.UP)) < 0.9999:
+			slope = Basis(Vector3.UP.cross(up).normalized(), acos(clampf(Vector3.UP.dot(up), -1.0, 1.0)))
 	match kind:
 		"grass": return Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.6, 1.5)), point)
 		"fern": return Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.9, 1.7)), point)
 		"leaf":
-			var tilt := Basis(Vector3.RIGHT, rng.randf_range(-0.3, 0.3))
-			return Transform3D((yaw * tilt).scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)), point + Vector3.UP * 0.015)
+			var tilt := Basis(Vector3.RIGHT, rng.randf_range(-0.15, 0.15))
+			return Transform3D((slope * yaw * tilt).scaled(Vector3.ONE * rng.randf_range(0.7, 1.4)), point + Vector3.UP * 0.012)
 		"pebble":
 			var s := rng.randf_range(0.06, 0.2)
-			return Transform3D(yaw.scaled(Vector3(s * rng.randf_range(0.9, 1.4), s * 0.55, s)), point + Vector3.UP * s * 0.12)
+			return Transform3D((slope * yaw).scaled(Vector3(s * rng.randf_range(0.9, 1.4), s * 0.55, s)), point)
 		"twig":
-			var roll := Basis(Vector3.FORWARD, rng.randf_range(-0.08, 0.08))
-			return Transform3D((yaw * roll).scaled(Vector3.ONE * rng.randf_range(0.6, 1.5)), point + Vector3.UP * 0.02)
+			var roll := Basis(Vector3.FORWARD, rng.randf_range(-0.06, 0.06))
+			return Transform3D((slope * yaw * roll).scaled(Vector3.ONE * rng.randf_range(0.6, 1.5)), point + Vector3.UP * 0.012)
 		_: return Transform3D(yaw.scaled(Vector3.ONE * rng.randf_range(0.7, 1.3)), point)
 
 
@@ -157,8 +162,10 @@ func _tuft(blades: int, width: float, height: float, lean: float) -> ArrayMesh:
 		var dark := Color(0.42, 0.42, 0.42)
 		var light := Color(1.0, 1.0, 1.0)
 		var normal := (Vector3.UP + out * 0.4).normalized()
-		_tri(st, [-side, side, mid + side * 0.6], [dark, dark, Color(0.75, 0.75, 0.75)], normal)
-		_tri(st, [-side, mid + side * 0.6, mid - side * 0.6], [dark, Color(0.75, 0.75, 0.75), Color(0.75, 0.75, 0.75)], normal)
+		var base_l := -side + Vector3.DOWN * 0.025
+		var base_r := side + Vector3.DOWN * 0.025
+		_tri(st, [base_l, base_r, mid + side * 0.6], [dark, dark, Color(0.75, 0.75, 0.75)], normal)
+		_tri(st, [base_l, mid + side * 0.6, mid - side * 0.6], [dark, Color(0.75, 0.75, 0.75), Color(0.75, 0.75, 0.75)], normal)
 		_tri(st, [mid - side * 0.6, mid + side * 0.6, tip], [Color(0.75, 0.75, 0.75), Color(0.75, 0.75, 0.75), light], normal)
 	return st.commit()
 

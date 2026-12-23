@@ -41,7 +41,13 @@ func setup(id: String, type_id: String, data: Dictionary, game: GameSession, ter
 	_rng.seed = seed_value ^ id.hash()
 	collision_layer = 4
 	collision_mask = 1 | 2 | 4 | 8 | 16
+	motion_mode = MOTION_MODE_GROUNDED
+	up_direction = Vector3.UP
+	floor_stop_on_slope = true
+	floor_constant_speed = true
+	floor_max_angle = deg_to_rad(52)
 	floor_snap_length = 0.35
+	safe_margin = 0.008
 	var collider := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.42
@@ -53,6 +59,8 @@ func setup(id: String, type_id: String, data: Dictionary, game: GameSession, ter
 	add_child(visual)
 	visual.build(str(definition.get("model", "zombie")))
 	visual.scale *= float(definition.get("scale", 1.0))
+	if world != null:
+		global_position.y = world.surface_height_at(global_position.x, global_position.z)
 	_patrol = Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized()
 
 
@@ -123,11 +131,36 @@ func _physics_process(delta: float) -> void:
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
 	velocity.y -= 22.0 * delta
-	if is_on_floor() and velocity.y < 0: velocity.y = -1.5
+	if is_on_floor() and velocity.y < 0: velocity.y = -0.2
 	move_and_slide()
+	_settle_feet()
 	if direction.length_squared() > 0.01:
 		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-direction.x, -direction.z), 1.0 - exp(-8.0 * delta))
 	visual.locomotion(state == "telegraph", delta)
+
+
+func _settle_feet() -> void:
+	if not is_inside_tree():
+		return
+	var space := get_world_3d().direct_space_state
+	var ground_y := -INF
+	if space != null:
+		var top := global_position + Vector3.UP * 1.4
+		var query := PhysicsRayQueryParameters3D.create(top, global_position + Vector3.DOWN * 1.4, 1)
+		query.exclude = [get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty() and float(hit.normal.y) >= 0.45:
+			ground_y = float(hit.position.y)
+	if not is_finite(ground_y) and world != null:
+		ground_y = world.surface_height_at(global_position.x, global_position.z)
+	if not is_finite(ground_y):
+		return
+	if global_position.y < ground_y - 0.015:
+		global_position.y = ground_y
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+	elif is_on_floor() and global_position.y > ground_y + 0.06:
+		global_position.y = lerpf(global_position.y, ground_y, 0.5)
 
 
 func _choose_target() -> void:

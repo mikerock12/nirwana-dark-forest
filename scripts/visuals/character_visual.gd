@@ -23,9 +23,9 @@ const STRIDE := {
 	"zombie": {"walk": 2.1, "sprint": 5.0},
 	"vampire": {"walk": 2.2, "sprint": 5.3},
 	"zombie_thin": {"walk": 0.68, "run": 2.76},
-	"deer": {"walk": 1.2},
+	"deer": {"walk": 1.05},
 	"rabbit": {"run": 1.7},
-	"boar": {"walk": 1.1},
+	"boar": {"walk": 0.53},
 }
 const LOCO_CLIPS := ["Idle", "Walking_A", "Running_B", "Running_A", "Walking_Backwards", "Running_Strafe_Left", "Running_Strafe_Right"]
 const UPPER_TOKENS := ["spine", "chest", "neck", "head", "arm", "hand", "elbow", "shoulder"]
@@ -80,7 +80,8 @@ func build(p_kind: String) -> void:
 	if player: _loop_cycles(player)
 	_normalize()
 	_add_contact_shadow()
-	facing.rotation.y = PI
+	# Most imported glTF models face +Z; boar.glb already faces -Z (nose at lower Z than tail).
+	facing.rotation.y = 0.0 if kind == "boar" else PI
 	if kind in HUMANOIDS and player:
 		_build_tree()
 		var skeleton := _find_skeleton(model)
@@ -181,12 +182,52 @@ func _find_animation_player(node: Node) -> AnimationPlayer:
 func _normalize() -> void:
 	if model == null:
 		return
+	# Skinned animals whose bind-pose mesh AABB is offset/scaled differently from their animated
+	# skeleton must be grounded from their real animated skeleton pose instead of mesh.get_aabb().
+	if kind in ["deer", "boar"]:
+		_normalize_from_skeleton()
+		return
 	var bounds := _bounds(model)
 	if bounds.size.y < 0.01:
 		return
 	var factor := target_height / bounds.size.y
 	model.scale = Vector3.ONE * factor
 	model.position = Vector3(-bounds.get_center().x * factor, -bounds.position.y * factor, -bounds.get_center().z * factor)
+
+
+func _normalize_from_skeleton() -> void:
+	var skeleton := _find_skeleton(model)
+	if skeleton == null:
+		return
+	if player:
+		var clip := "idle" if player.has_animation("idle") else ("walk" if player.has_animation("walk") else "")
+		if clip != "":
+			player.play(clip)
+			player.seek(0.0, true)
+			player.advance(0.0)
+	var min_b := Vector3(INF, INF, INF)
+	var max_b := Vector3(-INF, -INF, -INF)
+	var inv := model.global_transform.affine_inverse()
+	for i in skeleton.get_bone_count():
+		var bone := skeleton.get_bone_name(i).to_lower()
+		if bone.begins_with("ik") or bone.begins_with("control") or bone == "root" or bone == "main":
+			continue
+		var p: Vector3 = inv * (skeleton.global_transform * skeleton.get_bone_global_pose(i).origin)
+		min_b = min_b.min(p)
+		max_b = max_b.max(p)
+	if not is_finite(min_b.y) or (max_b.y - min_b.y) < 0.05:
+		return
+	if kind == "deer":
+		# Deer hoof bones sit ~0.10 above the hoof bottoms (y=0 in skeleton space) and antlers sit above Head.
+		var factor := target_height / 1.83
+		model.scale = Vector3.ONE * factor
+		model.position = Vector3(-(min_b.x + max_b.x) * 0.5 * factor, 0.0, -(min_b.z + max_b.z) * 0.5 * factor)
+	elif kind == "boar":
+		# Boar skeleton spans y=[0.20..0.68] with flesh/hooves reaching y≈0.17..0.76; keep realistic 0.90 m height.
+		var factor := target_height / 0.60
+		model.scale = Vector3.ONE * factor
+		var hoof_bottom := maxf(0.0, min_b.y - 0.03)
+		model.position = Vector3(-(min_b.x + max_b.x) * 0.5 * factor, -hoof_bottom * factor, -(min_b.z + max_b.z) * 0.5 * factor)
 
 
 func _bounds(node: Node) -> AABB:
@@ -393,7 +434,8 @@ func _clip_locomotion(aiming: bool) -> void:
 		current = clip
 		player.play(clip, 0.2)
 	if strides.has(clip):
-		player.speed_scale = clampf(ground_speed / float(strides[clip]), 0.3, 2.6)
+		var max_scale := 5.6 if kind == "boar" else 2.6
+		player.speed_scale = clampf(ground_speed / float(strides[clip]), 0.3, max_scale)
 	else:
 		player.speed_scale = 1.0
 
