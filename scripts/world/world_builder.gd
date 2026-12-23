@@ -72,7 +72,7 @@ func build(seed_value: int, quality: String = "medium") -> void:
 	add_child(clutter)
 	clutter.setup(self, quality)
 	clutter.set_season(_season, _snow_cover)
-	safe_spawn.y = height_at(safe_spawn.x, safe_spawn.z) + 0.1
+	safe_spawn.y = surface_height_at(safe_spawn.x, safe_spawn.z) + 0.05
 
 
 ## Walkable height: the road slab, the flat shoulder, hills, rivers and cabin pads.
@@ -126,7 +126,7 @@ func visual_height(x: float, z: float) -> float:
 
 
 ## Exact height of the rendered terrain triangle, including its 10 m rasterization.
-func surface_height_at(x: float, z: float) -> float:
+func _terrain_triangle_height(x: float, z: float) -> float:
 	var cell := MAP_SIZE / TERRAIN_RESOLUTION
 	var gx := clampf((x + HALF_SIZE) / cell, 0.0, TERRAIN_RESOLUTION - 0.0001)
 	var gz := clampf((z + HALF_SIZE) / cell, 0.0, TERRAIN_RESOLUTION - 0.0001)
@@ -143,6 +143,42 @@ func surface_height_at(x: float, z: float) -> float:
 		return y00 + (y10 - y00) * u + (y01 - y00) * v
 	var y11 := visual_height(x0 + cell, z0 + cell)
 	return y10 * (1.0 - v) + y11 * (u + v - 1.0) + y01 * (1.0 - u)
+
+
+## Exact height of the visible ground everywhere: road slab, sloped shoulder, and terrain mesh.
+func surface_height_at(x: float, z: float) -> float:
+	var ax := absf(x)
+	var half := ROAD_WIDTH * 0.5
+	if ax <= half:
+		return ROAD_SURFACE_Y
+	if ax < 10.0:
+		var outer_x := 10.0 if x >= 0.0 else -10.0
+		var inner_y := SHOULDER_Y + 0.065
+		var outer_y := _terrain_triangle_height(outer_x, z) + 0.008
+		var t := (ax - half) / (10.0 - half)
+		return lerpf(inner_y, outer_y, t)
+	return _terrain_triangle_height(x, z)
+
+
+## Unit surface normal of the rendered ground at (x, z), for aligning props and ground rings to slopes.
+func surface_normal_at(x: float, z: float) -> Vector3:
+	var step := 0.4
+	var hl := surface_height_at(x - step, z)
+	var hr := surface_height_at(x + step, z)
+	var hb := surface_height_at(x, z - step)
+	var hf := surface_height_at(x, z + step)
+	return Vector3(hl - hr, 2.0 * step, hb - hf).normalized()
+
+
+## Minimum rendered ground height across a circular footprint so wide objects never float on slopes.
+func footprint_min_height(x: float, z: float, radius: float) -> float:
+	var low := surface_height_at(x, z)
+	if radius <= 0.05:
+		return low
+	for i in 8:
+		var a := float(i) * TAU / 8.0
+		low = minf(low, surface_height_at(x + cos(a) * radius, z + sin(a) * radius))
+	return low
 
 
 func is_road(point: Vector3) -> bool:
@@ -172,7 +208,10 @@ func safe_position(near: Vector3, minimum: float = 12.0, maximum: float = 30.0) 
 		p.z = clampf(p.z, -440, 440)
 		if absf(p.x) < 18 or is_sheltered(p):
 			continue
-		p.y = height_at(p.x, p.z) + 0.2
+		var ground_y := surface_height_at(p.x, p.z)
+		if ground_y < -1.0:
+			continue
+		p.y = ground_y
 		return p
 	return safe_spawn
 
@@ -261,7 +300,7 @@ func _build_road() -> void:
 	for z in [-300.0, -100.0, 120.0, 310.0]:
 		for side in [-1.0, 1.0]:
 			var x: float = side * 9.2
-			var y := height_at(x, z)
+			var y := surface_height_at(x, z) - 0.1
 			MeshTools.cylinder(self, 0.10, 4.5, Vector3(x, y + 2.25, z), _wood, 8)
 			MeshTools.box(self, Vector3(2.4, 0.8, 0.12), Vector3(x, y + 4.0, z), _wood)
 
@@ -302,8 +341,8 @@ func _build_road_meshes() -> void:
 			var outer: float = float(side) * 10.0
 			var inner_y := SHOULDER_Y + 0.065
 			var a := Vector3(inner, inner_y, z)
-			var b := Vector3(outer, surface_height_at(outer, z) + 0.008, z)
-			var c := Vector3(outer, surface_height_at(outer, z2) + 0.008, z2)
+			var b := Vector3(outer, _terrain_triangle_height(outer, z) + 0.008, z)
+			var c := Vector3(outer, _terrain_triangle_height(outer, z2) + 0.008, z2)
 			var d := Vector3(inner, inner_y, z2)
 			if side > 0.0:
 				shoulder.quad(a, b, c, d)
@@ -331,7 +370,8 @@ func _build_road_shoulders() -> void:
 		if _near_reserved(x, z):
 			continue
 		var scale_value := rng.randf_range(0.45, 1.35)
-		rocks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z)))
+		var rock_y := footprint_min_height(x, z, 0.35 * scale_value) - 0.04 * scale_value
+		rocks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, rock_y, z)))
 	_multimesh(rock_mesh, rocks, tree_material, 140.0, _road_visual)
 	var tuft := _grass_blade_mesh()
 	var tufts: Array[Transform3D] = []
@@ -460,12 +500,13 @@ func _build_vegetation() -> void:
 			continue
 		var kind := i % 4
 		var scale_value := _rng.randf_range(2.3, 4.4)
-		var transform := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z))
+		var tree_y := footprint_min_height(x, z, 0.32 * scale_value)
+		var transform := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, tree_y, z))
 		var cell := Vector2i(floori(x / CELL_SIZE), floori(z / CELL_SIZE))
 		if not cells.has(cell): cells[cell] = [[], []]
 		cells[cell][0 if kind != 0 else 1].append(transform)
 		var body := StaticBody3D.new()
-		body.position = Vector3(x, surface_height_at(x, z) + 1.5, z)
+		body.position = Vector3(x, tree_y + 1.5, z)
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var collision := CollisionShape3D.new()
@@ -479,7 +520,9 @@ func _build_vegetation() -> void:
 		var x := _rng.randf_range(-460, 460)
 		var z := _rng.randf_range(-460, 460)
 		if absf(x) < 12: continue
-		rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(1.5, 3.8)), Vector3(x, surface_height_at(x, z), z)))
+		var rock_scale := _rng.randf_range(1.5, 3.8)
+		var rock_y := footprint_min_height(x, z, 0.42 * rock_scale) - 0.05 * rock_scale
+		rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * rock_scale), Vector3(x, rock_y, z)))
 	for cell in cells:
 		for kind in 2:
 			var transforms: Array = cells[cell][kind]
@@ -544,7 +587,7 @@ func _build_cabins() -> void:
 	for i in positions.size():
 		_cabin(positions[i], i)
 	var camp := Vector3(-20, 0, -4)
-	camp.y = height_at(camp.x, camp.z) + 0.15
+	camp.y = surface_height_at(camp.x, camp.z)
 	fire_positions.append(camp)
 	_campfire(camp)
 
@@ -581,7 +624,7 @@ func _cabin(at: Vector2, variant: int) -> void:
 		"outside": root.global_transform * Vector3(0, 0.95, 5.6),
 		"inside": root.global_transform * Vector3(0, 0.95, 1.0),
 	})
-	var fire := root.global_position + root.basis * Vector3(-1.4, 0.35, -1.1)
+	var fire := root.global_position + root.basis * Vector3(-1.4, 0.03, -1.1)
 	fire_positions.append(fire)
 	_campfire(fire)
 
@@ -598,7 +641,7 @@ func _campfire(pos: Vector3) -> void:
 func _build_ruins() -> void:
 	var crypt := load("res://assets/models/kenney/crypt.glb").instantiate() as Node3D
 	add_child(crypt)
-	crypt.position = Vector3(70, surface_height_at(70, -80), -80)
+	crypt.position = Vector3(70, footprint_min_height(70.0, -80.0, 4.2) - 0.12, -80)
 	crypt.scale = Vector3.ONE * 7.0
 	_apply_kenney(crypt)
 
