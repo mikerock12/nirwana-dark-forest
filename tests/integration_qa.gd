@@ -29,15 +29,16 @@ func _run() -> void:
 	check(app.controllers["host"].camera.current, "third person camera")
 	check(app.controllers["host"].visual.player.has_animation("Idle"), "rigged survivor")
 	var survivor: SurvivorController = app.controllers["host"]
-	check(not survivor.flashlight_enabled and not survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent() == survivor.visual.facing, "flashlight starts holstered")
+	check(not survivor.flashlight_enabled and not survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent().name.to_lower().begins_with("handslot"), "flashlight starts in left hand when off")
 	survivor.set_flashlight(true)
-	check(survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent() != survivor.visual.facing, "flashlight moves to the left hand when lit")
+	check(survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent().name.to_lower().begins_with("handslot"), "flashlight stays in left hand when lit")
 	await process_frame
 	survivor._orient_flashlight()
-	var flashlight_alignment := (-survivor.visual.flashlight_model.global_basis.z).normalized().dot(-survivor.camera.global_basis.z)
-	check(flashlight_alignment > 0.99, "held flashlight follows the character aim (alignment %.3f)" % flashlight_alignment)
+	var flashlight_alignment := (-survivor.flashlight.global_basis.z).normalized().dot(-survivor.camera.global_basis.z)
+	check(flashlight_alignment > 0.98, "lit flashlight beam follows the camera aim (alignment %.3f)" % flashlight_alignment)
+	check(survivor.visual.flashlight_model.rotation.is_equal_approx(Vector3(PI * 0.5, 0.0, 0.0)), "flashlight mesh keeps natural hand grip rotation")
 	survivor.set_flashlight(false)
-	check(not survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent() == survivor.visual.facing, "flashlight returns to the holster")
+	check(not survivor.flashlight.visible and survivor.visual.flashlight_model.get_parent().name.to_lower().begins_with("handslot"), "flashlight remains in left hand when off")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var mouse := InputEventMouseMotion.new()
 	mouse.relative = Vector2(36, -14)
@@ -47,10 +48,18 @@ func _run() -> void:
 	else: survivor._input(mouse)
 	check(survivor.yaw < old_yaw and survivor.pitch > old_pitch, "captured mouse rotates the camera")
 	survivor.equip("pistol")
-	survivor.aiming = true
+	survivor.touch_buttons = {"aim": true}
+	survivor._physics_process(1.0 / 60.0)
+	check(survivor.aiming and survivor.spring.spring_length == 0.0 and survivor.camera.position.z < -0.1, "aiming moves camera in front of head")
+	check(survivor.visual.first_person_hidden and not survivor.visual.facing.visible, "aiming hides third-person body")
+	check(survivor.fps_view != null and survivor.fps_view.visible and survivor.fps_view.weapon_root != null and survivor.fps_view.right_hand.visible and survivor.fps_view.left_hand.visible, "aiming shows FPS weapon and hands")
+	var aim_yaw := survivor.yaw
 	if DisplayServer.get_name() == "headless": survivor.apply_mouse_motion(mouse.relative)
 	else: survivor._input(mouse)
-	check(survivor.aim_offset.length() > 1.0 and survivor.aim_screen_point() != root.get_visible_rect().size * 0.5, "mouse moves the weapon reticle")
+	check(survivor.yaw < aim_yaw and survivor.aim_offset == Vector2.ZERO and survivor.aim_screen_point() == root.get_visible_rect().size * 0.5, "FPS aim rotates camera with centered crosshair")
+	survivor.touch_buttons = {}
+	survivor._physics_process(1.0 / 60.0)
+	check(not survivor.aiming and not survivor.visual.first_person_hidden and survivor.visual.facing.visible and not survivor.fps_view.visible, "releasing aim returns to third person")
 	survivor.touch_mode = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var touchpad_yaw := survivor.yaw
@@ -388,7 +397,8 @@ func _movement_world() -> void:
 	check(player.prone and player.body_height() < 0.7, "second crouch press goes prone (%.2f)" % player.body_height())
 	for i in 12:
 		player._physics_process(1.0 / 60.0)
-	check(player.visual.stance_name() == "prone" and player.visual.current == "Lie_Idle", "prone plays the lie pose")
+	check(player.visual.stance_name() == "prone" and absf(player.visual.facing.rotation.z) < 0.05 and player.visual.facing.rotation.x > 1.0, "prone lies face-down instead of sideways")
+	check(player.visual.flashlight_model.get_parent().name.to_lower().begins_with("handslot"), "flashlight stays attached to hand while prone")
 	var prone_y := player.global_position.y
 	for i in 30:
 		player._physics_process(1.0 / 60.0)
@@ -455,15 +465,12 @@ func _check_crosshair_shot(player: SurvivorController) -> void:
 	player.yaw = 0.0
 	player.pitch = -0.04
 	player.aim_offset = Vector2.ZERO
-	player.aiming = true
 	player.touch_move = Vector2.ZERO
-	player.touch_buttons = {}
+	player.touch_buttons = {"aim": true}
 	for i in 8:
 		player._physics_process(1.0 / 60.0)
-	player.pivot.position = Vector3(0.52, 1.52, 0.0)
-	player.pivot.rotation = Vector3(player.pitch, player.yaw, 0.0)
-	player.spring.spring_length = 2.25
 	player.camera.force_update_transform()
+	check(player.aiming and player.fps_view.visible and player.visual.first_person_hidden, "crosshair shot runs in FPS aim view")
 	var reticle := player.aim_screen_point()
 	var aim_from := player.camera.project_ray_origin(reticle)
 	var aim_dir := player.camera.project_ray_normal(reticle)
@@ -475,19 +482,15 @@ func _check_crosshair_shot(player: SurvivorController) -> void:
 	enemy.set_physics_process(false)
 	enemy.global_position = aim_from + aim_dir * 8.0 - Vector3.UP * 0.9
 	await physics_frame
-	var chest := player.global_position + Vector3.UP * 1.4
-	var parallel := PhysicsRayQueryParameters3D.create(chest, chest + aim_dir * 40.0, 1 | 4 | 8)
-	parallel.exclude = [player.get_rid()]
-	var missed := app.get_world_3d().direct_space_state.intersect_ray(parallel)
-	var parallel_hit: bool = (not missed.is_empty()) and missed.get("collider") == enemy
-	check(not parallel_hit, "chest-parallel ray misses the crosshair target")
 	var before: float = enemy.hp
 	app._perform_attack(player, {"weapon": "pistol", "origin": aim_from, "direction": aim_dir})
-	check(enemy.hp < before, "shot from the muzzle hits the crosshair target")
+	check(enemy.hp < before, "FPS aim shot from the muzzle hits the crosshair target")
 	app.spawns.enemies.erase(enemy.entity_id)
 	enemy.queue_free()
 	player.equip("knife")
-	player.aiming = false
+	player.touch_buttons = {}
+	player._physics_process(1.0 / 60.0)
+	check(not player.aiming and not player.fps_view.visible and not player.visual.first_person_hidden, "exiting FPS aim restores third-person view")
 	var inventory: InventoryModel = app.session.players["host"].inventory
 	inventory.remove_item("pistol", inventory.count_item("pistol"))
 	inventory.magazines.erase("pistol")
@@ -554,9 +557,16 @@ func _touch() -> void:
 	_touch_event(touch, 5, positions["aim"], true)
 	_touch_event(touch, 5, positions["aim"], false)
 	check(touch.buttons.get("aim", false), "aim toggles on")
+	var touch_player: SurvivorController = app.controllers["host"]
+	touch_player.touch_buttons = touch.buttons
+	touch_player._physics_process(1.0 / 60.0)
+	check(touch_player.aiming and touch_player.fps_view.visible and touch_player.visual.first_person_hidden, "Android touch aim enters FPS view")
 	_touch_event(touch, 5, positions["aim"], true)
 	_touch_event(touch, 5, positions["aim"], false)
 	check(not touch.buttons.get("aim", false), "aim toggles off")
+	touch_player.touch_buttons = touch.buttons
+	touch_player._physics_process(1.0 / 60.0)
+	check(not touch_player.aiming and not touch_player.fps_view.visible and not touch_player.visual.first_person_hidden, "Android touch aim release returns to third person")
 	_touch_event(touch, 6, positions["weapon_next"], true)
 	check(touch.buttons.get("just_weapon_next", false), "weapon switch button")
 	_touch_event(touch, 6, positions["weapon_next"], false)

@@ -351,6 +351,7 @@ func _execute_command(player_id: String, action: String, payload: Dictionary) ->
 			var reload_weapon := str(payload.get("weapon", actor.equipped))
 			if session.begin_reload(player_id, reload_weapon):
 				actor.visual.action("reload")
+				actor.trigger_fps_action("reload")
 				audio.play_at("reload_shotgun" if reload_weapon == "shotgun" else "reload", actor.global_position, -3.0, 25.0)
 				_present_reliable_event("reload", {"player_id": player_id, "weapon": reload_weapon})
 		"interact": _interact(actor)
@@ -387,7 +388,9 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 			audio.play_at("dry_fire", actor.global_position, -2.0, 15.0)
 		return
 	var flying_kick: bool = bool(payload.get("flying_kick", false)) and str(weapon["kind"]) == "melee"
-	actor.visual.action("flying_kick" if flying_kick else ("shoot" if weapon["kind"] == "firearm" else "attack"))
+	var action_name := "flying_kick" if flying_kick else ("shoot" if weapon["kind"] == "firearm" else "attack")
+	actor.visual.action(action_name)
+	actor.trigger_fps_action(action_name)
 	var eye := 0.85 if flying_kick else (0.32 if actor.prone else (0.85 if actor.crouched else 1.4))
 	var direction := -actor.visual.global_basis.z
 	var requested: Variant = payload.get("direction", direction)
@@ -400,7 +403,8 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 	var any_hit := false
 	if weapon["kind"] == "firearm":
 		var pellets := int(weapon.get("pellets", 1))
-		var muzzle: Vector3 = solved["origin"]
+		var ray_origin: Vector3 = solved["origin"]
+		var muzzle: Vector3 = solved.get("muzzle", ray_origin)
 		for i in pellets:
 			var shot := direction
 			if pellets > 1:
@@ -409,8 +413,8 @@ func _perform_attack(actor: SurvivorController, payload: Dictionary) -> void:
 				shot = (direction + right * _combat_rng.randf_range(-0.055, 0.055) + up * _combat_rng.randf_range(-0.055, 0.055)).normalized()
 			var mask := 1 | 4 | 8
 			if session.rules.get("friendly_fire", false): mask |= 2
-			var end := muzzle + shot * float(weapon["range"])
-			var query := PhysicsRayQueryParameters3D.create(muzzle, end, mask)
+			var end := ray_origin + shot * float(weapon["range"])
+			var query := PhysicsRayQueryParameters3D.create(ray_origin, end, mask)
 			query.exclude = [actor.get_rid()]
 			var hit := get_world_3d().direct_space_state.intersect_ray(query)
 			if not hit.is_empty():
@@ -681,6 +685,8 @@ func _on_player_died(player_id: String, cause: String) -> void:
 		if session.items[id]["position"] == Vector3.ZERO:
 			session.items[id]["position"] = actor.global_position
 			_create_pickup(id)
+	actor.aiming = false
+	actor._sync_aim_view(1.0)
 	actor.visual.action("death")
 	audio.play_at("player_death_" + ("female" if actor.character == "female" else "male"), actor.global_position, 0.0, 50.0)
 	if player_id == local_id:
@@ -982,10 +988,12 @@ func _read_qa_args() -> void:
 	if "--qa-play" not in OS.get_cmdline_user_args() and _capture_path == "": return
 	var rules := MatchRules.defaults()
 	rules["ranked"] = false
+	var qa_character := "female"
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--qa-hour="): rules["start_hour"] = float(arg.trim_prefix("--qa-hour="))
 		if arg.begins_with("--qa-weather="): rules["season"] = "winter" if arg.contains("snow") else "summer"
-	_start_match(7419, rules, [{"id": "host", "name": "QA", "character": "female", "connected": true}])
+		if arg.begins_with("--qa-character="): qa_character = arg.trim_prefix("--qa-character=")
+	_start_match(7419, rules, [{"id": "host", "name": "QA", "character": qa_character, "connected": true}])
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--qa-weather="): session.clock.force_weather_for_qa(arg.trim_prefix("--qa-weather="))
 	if "--qa-no-fog" in OS.get_cmdline_user_args(): environment.environment.fog_enabled = false
@@ -996,10 +1004,17 @@ func _read_qa_args() -> void:
 		actor.yaw = 0.0
 		actor.pitch = -0.12
 	if "--qa-flashlight" in OS.get_cmdline_user_args(): actor.set_flashlight(true)
+	if "--qa-crouch" in OS.get_cmdline_user_args():
+		actor._set_posture("crouch")
+	if "--qa-prone" in OS.get_cmdline_user_args():
+		actor._set_posture("prone")
 	if "--qa-aim" in OS.get_cmdline_user_args():
-		session.give_item(local_id, "pistol", 1)
-		actor.equip("pistol")
-		actor.aim_offset = Vector2(90, -40)
+		var qa_weapon := "pistol"
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--qa-weapon="): qa_weapon = arg.trim_prefix("--qa-weapon=")
+		session.give_item(local_id, qa_weapon, 1)
+		actor.equip(qa_weapon)
+		actor.aim_offset = Vector2.ZERO
 		Input.action_press("aim")
 	if "--qa-fps" in OS.get_cmdline_user_args():
 		ui.hud.show_fps = true
