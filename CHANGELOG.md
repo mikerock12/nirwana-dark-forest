@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.11] — 2026-12-23
+
+### Corrigido
+
+- Co-op local via Wi-Fi (Windows e Android) — contato entre heróis sem tremor, empurrão nem caminhada travada: removida a colisão física jogador-contra-jogador (`collision_mask` sem camada 2) e restringido o degrau/subida (`_try_step`) apenas à geometria estática do mundo (camada 1), impedindo que um herói tente escalar ou empurrar o outro ao encostar.
+- Sincronização de direção, ações e movimento remoto no co-op: o cliente agora envia `yaw` e `pitch` reais da câmera no pacote de input e acumula comandos pontuais (`jump`, `dodge`, `crouch`) entre ticks de 60 Hz e envios a 30 Hz; o host aplica o `yaw`/`pitch` remoto ao movimento e fila as ações sem sobrescrever nem duplicar comandos.
+- Reconciliação suave e fim dos bugs visuais e atrasos no cliente: o cliente não gera mais monstros/animais/itens duplicados localmente (`SpawnDirector.is_authority = is_host`), os snapshots sobem para 30 Hz com quantização e delta de inventário (evitando fragmentação desnecessária), a reconciliação local não sobrescreve mira/orientação do jogador nem reverte a arma recém-trocada, e parceiros, monstros, animais e veículos usam interpolação contínua a 60 Hz com teletransporte limpo em saltos grandes.
+- Replicação confiável de eventos e combate em rede: troca de arma (`weapon_switch`), lanterna (`flashlight`) e magias da bruxa (`hazard`) são replicados entre cliente e host; o personagem selecionado no lobby (host e reconexão) é preservado em vez de cair para o padrão fixo.
+- Registro confiável de tiros em monstros no co-op e solo: cápsulas de monstros ajustadas ao porte real (lobisomem/bruxa), orientação visual e posição da boca da arma atualizadas antes do cálculo do disparo, fallback de linha de visão pelo olho verificado quando a mão em 3ª pessoa sofre oclusão próxima, e detecção autoritativa de acerto ao longo do tronco/altura do alvo com verificação estrita de parede (camada 1) e réplica exata de impacto/projétil nos clientes.
+
 ## [1.0.10] — 2026-12-22
 
 ### Corrigido

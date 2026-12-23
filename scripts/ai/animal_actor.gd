@@ -17,7 +17,9 @@ var _flee := 0.0
 var _dead := false
 var _age := 0.0
 var network_target := Vector3.ZERO
+var network_yaw := 0.0
 var has_network_target := false
+var has_network_yaw := false
 const FLOOR_STICK := -0.2
 
 
@@ -52,7 +54,12 @@ func setup(id: String, kind: String, seed_value: int, terrain: ForestWorld = nul
 func _physics_process(delta: float) -> void:
 	if not is_authority:
 		if has_network_target:
-			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
+			if global_position.distance_to(network_target) > 6.0:
+				global_position = network_target
+			else:
+				global_position = global_position.lerp(network_target, 1.0 - exp(-20.0 * delta))
+		if has_network_yaw:
+			visual.rotation.y = lerp_angle(visual.rotation.y, network_yaw, 1.0 - exp(-16.0 * delta))
 		visual.locomotion(false, delta)
 		return
 	_age += delta
@@ -144,12 +151,22 @@ func kill(environmental: bool = true) -> void:
 func apply_snapshot(data: Dictionary) -> void:
 	var p: Variant = data.get("position", [0, 0, 0])
 	if p is Array and p.size() == 3:
-		network_target = Vector3(float(p[0]), float(p[1]), float(p[2]))
+		var target_pos := Vector3(float(p[0]), float(p[1]), float(p[2]))
+		if not has_network_target:
+			global_position = target_pos
+		network_target = target_pos
 		has_network_target = true
 	state = str(data.get("state", state))
-	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
-	if state == "dead" and not visual.dead: visual.action("death")
+	if data.has("yaw"):
+		network_yaw = float(data.get("yaw", visual.rotation.y))
+		if not has_network_yaw:
+			visual.rotation.y = network_yaw
+		has_network_yaw = true
+	if state == "dead" and not visual.dead:
+		collision_layer = 0
+		collision_mask = 0
+		visual.action("death")
 
 
 func snapshot() -> Dictionary:
-	return {"id": entity_id, "species": species, "position": [global_position.x, global_position.y, global_position.z], "yaw": visual.rotation.y, "state": state}
+	return {"id": entity_id, "species": species, "position": [snappedf(global_position.x, 0.01), snappedf(global_position.y, 0.01), snappedf(global_position.z, 0.01)], "yaw": snappedf(visual.rotation.y, 0.01), "state": state}

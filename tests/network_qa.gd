@@ -111,6 +111,7 @@ func _host_tick() -> void:
 		for id in app.controllers:
 			if id != "host": remote_id = id
 		check(remote_id != "" and app.controllers[remote_id].global_position.distance_to(initial_remote) > 0.2, "client input moved authoritative actor")
+		check(remote_id != "" and app.controllers[remote_id].flashlight_enabled, "client flashlight event replicated to host")
 		check(app.session.clock.day_index == 0, "authoritative clock")
 		phase = 4
 	elif phase == 4 and reconnect_ok and FileAccess.file_exists(work + "/reconnect-ready.txt"):
@@ -148,6 +149,9 @@ func _client_tick() -> void:
 		app.ui.touch.move = Vector2(-1, 0)  # walk away from the road: traffic must not hit the client mid-test
 		if phase == 2:
 			check(app.controllers.size() == 2, "client spawned both")
+			check(not app.spawns.is_authority and not app.traffic.is_authority, "client disables local authority spawning")
+			player.set_flashlight(true)
+			player.command.emit(player.player_id, "flashlight_toggled", {"enabled": true})
 			phase = 3
 	if phase == 3 and elapsed > 10:
 		check(app.session.players.size() == 2, "snapshot player state")

@@ -446,6 +446,7 @@ func _movement_world() -> void:
 	check(not player.crouched and not player.prone and player.body_height() > 1.6, "third press stands back up")
 	_check_feet_contact(player)
 	await _check_crosshair_shot(player)
+	await _check_coop_sync(player)
 	player.touch_buttons = {"crouch": true, "just_crouch": true}
 	player._physics_process(1.0 / 60.0)
 	player.touch_buttons = {"crouch": true}
@@ -529,6 +530,75 @@ func _check_crosshair_shot(player: SurvivorController) -> void:
 	var inventory: InventoryModel = app.session.players["host"].inventory
 	inventory.remove_item("pistol", inventory.count_item("pistol"))
 	inventory.magazines.erase("pistol")
+	app.session._cooldowns.erase("host")
+
+
+func _check_coop_sync(player: SurvivorController) -> void:
+	# 1. Two heroes touching do not collide, climb, or shake.
+	app.session.players["partner"] = PlayerState.new("partner", "Parceiro", "male")
+	var partner := SurvivorController.new()
+	app.add_child(partner)
+	partner.position = Vector3(2.0, ForestWorld.ROAD_SURFACE_Y + 0.05, 196.0)
+	partner.setup("partner", "male", false, true, app.session, app.world)
+	partner.set_physics_process(false)
+	player.global_position = Vector3(2.0, ForestWorld.ROAD_SURFACE_Y + 0.05, 198.0)
+	player.velocity = Vector3.ZERO
+	player.yaw = 0.0
+	player.touch_move = Vector2(0, -1)
+	player.touch_buttons = {}
+	var start_y := player.global_position.y
+	var max_y_jump := 0.0
+	for i in 55:
+		player._physics_process(1.0 / 60.0)
+		max_y_jump = maxf(max_y_jump, absf(player.global_position.y - start_y))
+	player.touch_move = Vector2.ZERO
+	check(player.global_position.z < partner.global_position.z - 0.5 and max_y_jump < 0.25, "heroes touching pass cleanly without climbing or shaking (z %.2f, dy %.2f)" % [player.global_position.z, max_y_jump])
+	# 2. Remote input applies yaw so walking forward follows client camera facing, not world north.
+	partner.global_position = Vector3(2.0, ForestWorld.ROAD_SURFACE_Y + 0.05, 196.0)
+	partner.velocity = Vector3.ZERO
+	partner.set_remote_input({"move": [0.0, -1.0], "yaw": -PI * 0.5, "pitch": 0.0, "held": {}, "just": ["jump"]})
+	var p_before := partner.global_position
+	for i in 25:
+		partner._physics_process(1.0 / 60.0)
+	check(partner.global_position.x > p_before.x + 0.4, "remote input yaw steers authoritative movement (dx %.2f)" % (partner.global_position.x - p_before.x))
+	# 3. Client input_packet preserves yaw/pitch and accumulates jump across multiple ticks.
+	var old_auth := player.is_authority
+	player.is_authority = false
+	player.yaw = 1.25
+	player.pitch = -0.2
+	player.touch_buttons = {"just_jump": true}
+	player._physics_process(1.0 / 60.0)
+	player.touch_buttons = {}
+	player._physics_process(1.0 / 60.0)
+	var pkt := player.input_packet()
+	check(absf(float(pkt.get("yaw", 0.0)) - 1.25) < 0.01 and "jump" in pkt.get("just", []), "client input packet preserves yaw and queued jump")
+	# 4. Local client apply_snapshot reconciles position without clobbering local aiming/facing.
+	player.aiming = true
+	player.visual.rotation.y = 1.25
+	player.apply_snapshot({"position": [10.0, 0.0, 190.0], "yaw": 0.0, "aiming": false, "flashlight": false})
+	check(player.aiming and absf(player.visual.rotation.y - 1.25) < 0.01 and player.has_network_target, "local client snapshot does not clobber aim or facing")
+	player.is_authority = old_auth
+	player.has_network_target = false
+	player.aiming = false
+	# 5. Authoritative forgiving firearm hit lands on slightly-offset enemy (Wi-Fi motion tolerance).
+	app.session.give_item("host", "pistol", 1)
+	app.session.players["host"].inventory.magazines["pistol"] = 12
+	app.session._cooldowns.erase("host")
+	player.equip("pistol")
+	var mover := app.spawns.spawn_enemy_at("zombie", player.global_position + Vector3(0.48, 0.0, -7.0), "qa-coop-hit")
+	mover.set_physics_process(false)
+	await physics_frame
+	var mover_hp := mover.hp
+	app._perform_attack(player, {"weapon": "pistol", "origin": player.global_position + Vector3.UP * 1.4, "direction": Vector3(0.0, -0.04, -1.0).normalized()})
+	check(mover.hp < mover_hp, "authoritative shot registers reliably on slightly-offset moving monster")
+	app.spawns.enemies.erase(mover.entity_id)
+	mover.queue_free()
+	partner.queue_free()
+	app.session.players.erase("partner")
+	player.equip("knife")
+	var inv: InventoryModel = app.session.players["host"].inventory
+	inv.remove_item("pistol", inv.count_item("pistol"))
+	inv.magazines.erase("pistol")
 	app.session._cooldowns.erase("host")
 
 

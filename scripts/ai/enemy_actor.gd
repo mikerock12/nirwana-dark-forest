@@ -26,7 +26,9 @@ var _patrol := Vector3.ZERO
 var _rng := RandomNumberGenerator.new()
 var _dead_reported := false
 var network_target := Vector3.ZERO
+var network_yaw := 0.0
 var has_network_target := false
+var has_network_yaw := false
 
 
 func setup(id: String, type_id: String, data: Dictionary, game: GameSession, terrain: ForestWorld, seed_value: int) -> void:
@@ -48,17 +50,19 @@ func setup(id: String, type_id: String, data: Dictionary, game: GameSession, ter
 	floor_max_angle = deg_to_rad(52)
 	floor_snap_length = 0.35
 	safe_margin = 0.008
+	var model_scale := float(definition.get("scale", 1.0))
+	var model_kind := str(definition.get("model", "zombie"))
 	var collider := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.42
-	shape.height = 1.8
+	shape.radius = (0.54 if model_kind == "werewolf" else 0.46) * clampf(model_scale, 0.85, 1.45)
+	shape.height = (2.25 if model_kind == "werewolf" else (1.95 if model_kind == "witch" else 1.8)) * clampf(model_scale, 0.85, 1.45)
 	collider.shape = shape
-	collider.position.y = 0.9
+	collider.position.y = shape.height * 0.5
 	add_child(collider)
 	visual = CharacterVisual.new()
 	add_child(visual)
-	visual.build(str(definition.get("model", "zombie")))
-	visual.scale *= float(definition.get("scale", 1.0))
+	visual.build(model_kind)
+	visual.scale *= model_scale
 	if world != null:
 		global_position.y = world.surface_height_at(global_position.x, global_position.z)
 	_patrol = Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized()
@@ -67,7 +71,12 @@ func setup(id: String, type_id: String, data: Dictionary, game: GameSession, ter
 func _physics_process(delta: float) -> void:
 	if not is_authority:
 		if has_network_target:
-			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
+			if global_position.distance_to(network_target) > 6.0:
+				global_position = network_target
+			else:
+				global_position = global_position.lerp(network_target, 1.0 - exp(-20.0 * delta))
+		if has_network_yaw:
+			visual.rotation.y = lerp_angle(visual.rotation.y, network_yaw, 1.0 - exp(-16.0 * delta))
 		visual.locomotion(state == "telegraph", delta)
 		return
 	if state == "dead":
@@ -254,13 +263,23 @@ func hear_noise(position: Vector3, radius: float) -> void:
 func apply_snapshot(data: Dictionary) -> void:
 	var p: Variant = data.get("position", [0, 0, 0])
 	if p is Array and p.size() == 3:
-		network_target = Vector3(float(p[0]), float(p[1]), float(p[2]))
+		var target_pos := Vector3(float(p[0]), float(p[1]), float(p[2]))
+		if not has_network_target:
+			global_position = target_pos
+		network_target = target_pos
 		has_network_target = true
 	hp = float(data.get("hp", hp))
 	state = str(data.get("state", state))
-	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
-	if state == "dead" and not visual.dead: visual.action("death")
+	if data.has("yaw"):
+		network_yaw = float(data.get("yaw", visual.rotation.y))
+		if not has_network_yaw:
+			visual.rotation.y = network_yaw
+		has_network_yaw = true
+	if state == "dead" and not visual.dead:
+		collision_layer = 0
+		collision_mask = 0
+		visual.action("death")
 
 
 func snapshot() -> Dictionary:
-	return {"id": entity_id, "type": enemy_type, "position": [global_position.x, global_position.y, global_position.z], "yaw": visual.rotation.y, "hp": hp, "state": state}
+	return {"id": entity_id, "type": enemy_type, "position": [snappedf(global_position.x, 0.01), snappedf(global_position.y, 0.01), snappedf(global_position.z, 0.01)], "yaw": snappedf(visual.rotation.y, 0.01), "hp": snappedf(hp, 0.1), "state": state}

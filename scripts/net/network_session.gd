@@ -15,7 +15,7 @@ signal host_lost
 
 const MAGIC := "NDF_LAN_V1"
 const MAX_PACKET_BYTES := 4096
-const ALLOWED_EVENTS := ["attack", "reload", "interact", "consume", "cook", "drop", "ping", "result_ack"]
+const ALLOWED_EVENTS := ["attack", "reload", "interact", "consume", "cook", "drop", "ping", "result_ack", "weapon_switch", "flashlight", "hazard"]
 
 var peer: ENetMultiplayerPeer
 var discovery := PacketPeerUDP.new()
@@ -66,7 +66,8 @@ func host_game(name_value: String, profile_name: String, character: String, sele
 	role = "host"
 	room_name = _clean_name(name_value, "Floresta Nirwana")
 	local_player_id = "host"
-	participants = [{"id": "host", "name": _clean_name(profile_name, "Host"), "character": "male", "connected": true}]
+	var host_char := character if character in ["male", "female"] else "male"
+	participants = [{"id": "host", "name": _clean_name(profile_name, "Host"), "character": host_char, "connected": true}]
 	ready_states = {"host": false}
 	_peer_players[1] = "host"
 	_start_broadcast()
@@ -223,7 +224,7 @@ func send_input(packet: Dictionary, sequence: int) -> void:
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func rpc_input(packet: Dictionary) -> void:
-	if role != "host" or not match_active or packet.size() > 8: return
+	if role != "host" or not match_active or packet.size() > 12: return
 	var sender := multiplayer.get_remote_sender_id()
 	if not _peer_players.has(sender): return
 	var sequence := int(packet.get("sequence", -1))
@@ -249,13 +250,15 @@ func rpc_snapshot_chunk(snapshot_id: int, index: int, total: int, payload: Packe
 	if not _snapshot_chunks.has(snapshot_id):
 		_snapshot_chunks[snapshot_id] = {"total": total, "parts": {}}
 		for old_id in _snapshot_chunks.keys():
-			if old_id < snapshot_id: _snapshot_chunks.erase(old_id)
+			if old_id < snapshot_id - 2: _snapshot_chunks.erase(old_id)
 	var chunk: Dictionary = _snapshot_chunks[snapshot_id]
 	chunk["parts"][index] = payload
 	if chunk["parts"].size() != total: return
 	var compressed := PackedByteArray()
 	for i in total: compressed.append_array(chunk["parts"][i])
 	_snapshot_chunks.erase(snapshot_id)
+	for old_id in _snapshot_chunks.keys():
+		if old_id <= snapshot_id: _snapshot_chunks.erase(old_id)
 	if compressed.size() < 18 or compressed[0] != 0x1f or compressed[1] != 0x8b: return
 	var data := compressed.decompress_dynamic(1048576, FileAccess.COMPRESSION_GZIP)
 	if data.is_empty(): return

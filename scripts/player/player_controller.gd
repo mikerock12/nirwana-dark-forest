@@ -21,7 +21,9 @@ var aim_offset := Vector2.ZERO
 var equipped := "knife"
 var remote_input: Dictionary = {}
 var network_target := Vector3.ZERO
+var network_yaw := 0.0
 var has_network_target := false
+var has_network_yaw := false
 var sensitivity := 0.0022
 var pad_sensitivity := 2.2
 var fov := 68.0
@@ -68,6 +70,7 @@ var _coyote := 0.0
 var _crouch_hold := 0.0
 var _kick_left := 0.0
 var _just_remote: Array = []
+var _pending_just: Array = []
 var _auto_next_msec := 0
 var _last_input: Dictionary = {"move": Vector2.ZERO, "held": {}, "just": []}
 
@@ -80,7 +83,8 @@ func setup(id: String, model: String, local: bool, authority: bool, game: GameSe
 	session = game
 	world = terrain
 	collision_layer = 2
-	collision_mask = 1 | 2 | 4 | 8 | 16
+	# Never collide player-vs-player (layer 2): prevents co-op capsule shoving/vibration and doorway blocking.
+	collision_mask = 1 | 4 | 8 | 16
 	motion_mode = MOTION_MODE_GROUNDED
 	up_direction = Vector3.UP
 	floor_stop_on_slope = true
@@ -158,7 +162,12 @@ func _physics_process(delta: float) -> void:
 	var state: PlayerState = session.players[player_id]
 	if not is_authority and not is_local:
 		if has_network_target:
-			global_position = global_position.lerp(network_target, 1.0 - exp(-12.0 * delta))
+			if global_position.distance_to(network_target) > 6.0:
+				global_position = network_target
+			else:
+				global_position = global_position.lerp(network_target, 1.0 - exp(-18.0 * delta))
+		if has_network_yaw:
+			visual.rotation.y = lerp_angle(visual.rotation.y, network_yaw, 1.0 - exp(-16.0 * delta))
 		visual.set_stance(crouched, prone, delta)
 		visual.locomotion(aiming, delta)
 		_orient_flashlight()
@@ -174,6 +183,10 @@ func _physics_process(delta: float) -> void:
 		rotation = Vector3.ZERO
 	var input := _read_input(delta)
 	_last_input = input
+	if is_local and not is_authority:
+		for act in input["just"]:
+			if act in ["jump", "dodge", "crouch"] and act not in _pending_just and _pending_just.size() < 8:
+				_pending_just.append(act)
 	aiming = bool(input["held"].get("aim", false))
 	if is_local and touch_look != Vector2.ZERO:
 		# Swipe-to-look works regardless of mouse mode (Android never captures the mouse).
@@ -222,6 +235,14 @@ func _physics_process(delta: float) -> void:
 		_try_step(Vector3(velocity.x, 0.0, velocity.z))
 	move_and_slide()
 	_settle_feet()
+	if is_local and not is_authority and has_network_target:
+		# Smoothly reconcile local client prediction with authoritative host position without jarring jitter.
+		var err := global_position.distance_to(network_target)
+		if err > 3.5:
+			global_position = network_target
+			velocity = Vector3.ZERO
+		elif err > 0.10:
+			global_position = global_position.lerp(network_target, 1.0 - exp(-10.0 * delta))
 	if direction.length_squared() > 0.01:
 		var target_yaw := yaw if aiming else atan2(-direction.x, -direction.z)
 		visual.rotation.y = lerp_angle(visual.rotation.y, target_yaw, 1.0 - exp(-12.0 * delta))
@@ -272,8 +293,12 @@ func trigger_fps_action(action_name: String) -> void:
 func _read_input(delta: float) -> Dictionary:
 	if not is_local and is_authority:
 		var held: Dictionary = remote_input.get("held", {})
-		var just: Array = remote_input.get("just", [])
+		var just: Array = remote_input.get("just", []).duplicate()
 		remote_input["just"] = []
+		if remote_input.has("yaw"):
+			yaw = float(remote_input["yaw"])
+		if remote_input.has("pitch"):
+			pitch = clampf(float(remote_input["pitch"]), -1.1, 1.15)
 		return {"move": remote_input.get("move", Vector2.ZERO), "look": Vector2.ZERO, "held": held, "just": just}
 	var held: Dictionary = {}
 	var just: Array = []
@@ -293,6 +318,8 @@ func _read_input(delta: float) -> Dictionary:
 
 
 func _handle_commands(input: Dictionary) -> void:
+	if not is_local:
+		return
 	var actions: Array = input["just"].duplicate()
 	# Automatic weapons keep firing while the trigger is held, paced by the weapon cooldown.
 	if "attack" not in actions and bool(input["held"].get("attack", false)) and _weapon_info().get("automatic", false) and Time.get_ticks_msec() >= _auto_next_msec:
@@ -329,7 +356,7 @@ func _handle_commands(input: Dictionary) -> void:
 			"weapon_next":
 				var previous := equipped
 				equip(next_weapon())
-				if equipped != previous: command.emit(player_id, "weapon_switched", {})
+				if equipped != previous: command.emit(player_id, "weapon_switched", {"weapon": equipped})
 			"ping": command.emit(player_id, "ping", {"position": global_position})
 			"heal": command.emit(player_id, "heal", {})
 
@@ -350,7 +377,7 @@ func _equip_slot(index: int) -> void:
 	var choice: String = owned[0] if at < 0 else owned[(at + 1) % owned.size()]
 	if choice != equipped:
 		equip(choice)
-		command.emit(player_id, "weapon_switched", {})
+		command.emit(player_id, "weapon_switched", {"weapon": equipped})
 
 
 func next_weapon() -> String:
@@ -437,11 +464,19 @@ func set_remote_input(value: Dictionary) -> void:
 	var move: Variant = value.get("move", [0, 0])
 	if move is Array and move.size() == 2:
 		remote_input["move"] = Vector2(clampf(float(move[0]), -1, 1), clampf(float(move[1]), -1, 1))
+	if value.has("yaw") and is_finite(float(value["yaw"])):
+		remote_input["yaw"] = float(value["yaw"])
+	if value.has("pitch") and is_finite(float(value["pitch"])):
+		remote_input["pitch"] = clampf(float(value["pitch"]), -1.1, 1.15)
 	var held: Variant = value.get("held", {})
 	remote_input["held"] = held if held is Dictionary else {}
 	var just: Variant = value.get("just", [])
 	if just is Array:
-		remote_input["just"] = just.filter(func(a: Variant): return a in InputBindings.ACTIONS).slice(0, 8)
+		var queued: Array = remote_input.get("just", [])
+		for a in just:
+			if a in InputBindings.ACTIONS and a not in queued and queued.size() < 8:
+				queued.append(a)
+		remote_input["just"] = queued
 
 
 func apply_snapshot(data: Dictionary) -> void:
@@ -449,15 +484,24 @@ func apply_snapshot(data: Dictionary) -> void:
 	if p is Array and p.size() == 3:
 		network_target = Vector3(float(p[0]), float(p[1]), float(p[2]))
 		has_network_target = true
-	visual.rotation.y = float(data.get("yaw", visual.rotation.y))
+	if is_local and not is_authority:
+		# Local client owns its immediate facing, aim mode, flashlight, and weapon view;
+		# position is smoothly reconciled in _physics_process to eliminate jitter.
+		return
+	if data.has("yaw"):
+		network_yaw = float(data.get("yaw", visual.rotation.y))
+		has_network_yaw = true
 	aiming = bool(data.get("aiming", false))
-	if not is_local and data.has("flashlight"):
+	if data.has("flashlight"):
 		set_flashlight(bool(data.get("flashlight", false)))
-	if not is_local and data.has("posture"):
+	if data.has("posture"):
 		var posture := str(data.get("posture", "stand"))
-		prone = posture == "prone"
-		crouched = posture != "stand"
-		_apply_capsule()
+		var next_prone := posture == "prone"
+		var next_crouched := posture != "stand"
+		if next_prone != prone or next_crouched != crouched:
+			prone = next_prone
+			crouched = next_crouched
+			_apply_capsule()
 
 
 func posture_name() -> String:
@@ -591,7 +635,8 @@ func _try_step(horizontal: Vector3) -> void:
 	var space := get_world_3d().direct_space_state
 	if space == null: return
 	var from := global_position + Vector3.UP * 0.22
-	var ray := PhysicsRayQueryParameters3D.create(from, from + dir * 0.85, collision_mask)
+	# Only step up onto static world geometry (layer 1), never onto other players, monsters, or animals.
+	var ray := PhysicsRayQueryParameters3D.create(from, from + dir * 0.85, 1)
 	ray.exclude = [get_rid()]
 	var hit := space.intersect_ray(ray)
 	if not hit.is_empty() and float(hit.normal.y) > 0.62:
@@ -622,7 +667,7 @@ func _cast_fraction(motion: Vector3, lift: float) -> float:
 	var xf := _collider.global_transform
 	xf.origin += Vector3.UP * (lift + 0.045)
 	params.transform = xf
-	params.collision_mask = collision_mask
+	params.collision_mask = 1
 	params.exclude = [get_rid()]
 	params.motion = motion
 	var fraction: PackedFloat32Array = space.cast_motion(params)
@@ -665,12 +710,20 @@ func shot_from_aim(aim_origin: Variant, aim_direction: Vector3, aim_range: float
 		ray_origin = from
 		if (aim_point - from).length_squared() < 0.04:
 			aim_point = from + direction * reach
+	elif space != null and not is_local:
+		# Remote client aimed from their verified camera origin; if the host's 3rd-person hand muzzle
+		# is obstructed by low cover while the client's eye line was clear, trace from the eye origin.
+		var check_wall := PhysicsRayQueryParameters3D.create(muzzle, aim_point, 1)
+		check_wall.exclude = [get_rid()]
+		var wall_hit := space.intersect_ray(check_wall)
+		if not wall_hit.is_empty() and wall_hit.position.distance_to(aim_point) > 0.5:
+			ray_origin = from
 	var shot := aim_point - ray_origin
 	if shot.length_squared() < 0.0001 or not shot.is_finite():
 		shot = direction
 	else:
 		shot = shot.normalized()
-	return {"origin": ray_origin, "muzzle": muzzle, "direction": shot, "mask": mask}
+	return {"origin": ray_origin, "muzzle": muzzle, "direction": shot, "aim_origin": from, "aim_direction": direction, "mask": mask}
 
 
 func _vector3_or_invalid(value: Variant) -> Vector3:
@@ -726,4 +779,15 @@ func _capsule_embedded() -> bool:
 
 func input_packet() -> Dictionary:
 	var input := _last_input
-	return {"move": [input["move"].x, input["move"].y], "held": input["held"], "just": input["just"]}
+	var outgoing_just := _pending_just.duplicate()
+	_pending_just.clear()
+	for act in input["just"]:
+		if act in ["jump", "dodge", "crouch"] and act not in outgoing_just and outgoing_just.size() < 8:
+			outgoing_just.append(act)
+	return {
+		"move": [snappedf(input["move"].x, 0.001), snappedf(input["move"].y, 0.001)],
+		"yaw": snappedf(yaw, 0.001),
+		"pitch": snappedf(pitch, 0.001),
+		"held": input["held"],
+		"just": outgoing_just,
+	}
