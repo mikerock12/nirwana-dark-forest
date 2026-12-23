@@ -56,6 +56,8 @@ var weapon_model: Node3D
 var weapon_muzzle: Node3D
 var flashlight_model: Node3D
 var _flashlight_light: SpotLight3D
+var _flashlight_lens: StandardMaterial3D
+var first_person_hidden := false
 var _stance: StanceModifier
 var _crouch_blend := 0.0
 var _prone_blend := 0.0
@@ -334,14 +336,15 @@ func _apply_locomotion(aiming: bool, delta: float) -> void:
 
 
 func _humanoid_locomotion(aiming: bool, delta: float) -> void:
-	if _prone_clip:
+	if _prone_blend > 0.45:
 		if _stance:
-			_stance.crawl = clampf(ground_speed / 0.9, 0.0, 1.0) if ground_speed > 0.15 else 0.0
-		if player and _action_left <= 0.0 and player.current_animation != "Lie_Idle":
-			current = "Lie_Idle"
-			player.play("Lie_Idle", 0.15)
-		if player and player.current_animation == "Lie_Idle":
-			player.speed_scale = clampf(0.35 + ground_speed * 0.55, 0.35, 1.35)
+			_stance.crawl = clampf(ground_speed / 0.85, 0.0, 1.0) if ground_speed > 0.12 else 0.0
+		var crawl_state := "Walking_A" if ground_speed > 0.12 else "Idle"
+		var crawl_scale := clampf(ground_speed / 0.55, 0.55, 1.4) if ground_speed > 0.12 else 0.5
+		_set_loco(crawl_state, crawl_scale)
+		# Keep the arms angled slightly forward while prone so hands & flashlight clear the ground.
+		_aim_weight = move_toward(_aim_weight, 0.5, delta * 6.0)
+		tree.set("parameters/Aim/blend_amount", _aim_weight)
 		return
 	var strides: Dictionary = STRIDE["witch" if kind == "witch" else "humanoid"]
 	var speed := ground_speed
@@ -404,7 +407,8 @@ func animate_state(state: String, _speed: float, _delta: float) -> void:
 		player.play(state, 0.16)
 
 
-## Crouch lowers the hips and bends the knees. Prone plays the lie clip and crawls in place.
+## Crouch lowers the hips and bends the knees. Prone pitches forward onto the belly facing ahead
+## (never sideways on the floor, and keeping the hands and flashlight attached naturally).
 func set_stance(crouching: bool, laying: bool, delta: float) -> void:
 	if dead or kind not in HUMANOIDS:
 		return
@@ -414,56 +418,35 @@ func set_stance(crouching: bool, laying: bool, delta: float) -> void:
 		_crouch_blend = target_crouch
 		_prone_blend = target_prone
 	else:
-		var k := 1.0 - exp(-8.0 * delta)
+		var k := 1.0 - exp(-10.0 * delta)
 		_crouch_blend = lerpf(_crouch_blend, target_crouch, k)
 		_prone_blend = lerpf(_prone_blend, target_prone, k)
+	_prone_clip = _prone_blend > 0.45
 	if facing:
-		# Crouch only drops the hips. Prone measures the lie pose and parks its lowest bone
-		# on the feet — a fixed drop buried the mesh in the floor.
-		var drop := 0.10 * _crouch_blend
-		if _prone_blend > 0.35 and _prone_clip:
-			drop = _prone_contact_drop() * _prone_blend
-		facing.position.y = -drop
-	var use_lie := _prone_blend > 0.45 and player != null and player.has_animation("Lie_Idle")
-	if use_lie and not _prone_clip:
-		_prone_clip = true
-		if tree: tree.active = false
-		current = "Lie_Idle"
-		player.play("Lie_Idle", 0.16)
-	elif not use_lie and _prone_clip:
-		_prone_clip = false
-		if player: player.stop()
-		if tree:
-			tree.active = true
-			_loco_state = ""
+		# Crouch drops the hips upright; prone pitches forward onto the stomach, never sideways.
+		var stand_or_crouch_y := -0.14 * _crouch_blend
+		facing.position.y = lerpf(stand_or_crouch_y, 0.25, _prone_blend)
+		facing.position.z = 0.52 * _prone_blend
+		facing.rotation = Vector3(PI * 0.43 * _prone_blend, PI, 0.0)
 	if _stance:
 		_stance.crouch = _crouch_blend
+		_stance.prone = _prone_blend
 		if not _prone_clip:
 			_stance.crawl = 0.0
-
-
-## How far to lower the lie pose so the lowest posed bone rests just above the feet.
-func _prone_contact_drop() -> float:
-	var skeleton := _find_skeleton(model)
-	if skeleton == null or model == null:
-		return 0.2
-	var lowest := INF
-	for i in skeleton.get_bone_count():
-		var bone := skeleton.get_bone_name(i).to_lower()
-		if bone.begins_with("ik") or bone.begins_with("control") or "kneeik" in bone or "heel" in bone:
-			continue
-		var in_model: Vector3 = model.global_transform.affine_inverse() * (skeleton.global_transform * skeleton.get_bone_global_pose(i).origin)
-		var in_facing: Vector3 = model.transform * in_model
-		lowest = minf(lowest, in_facing.y)
-	if not is_finite(lowest):
-		return 0.2
-	return clampf(lowest - 0.03, -0.4, 0.9)
 
 
 func stance_name() -> String:
 	if _prone_clip or _prone_blend > 0.5: return "prone"
 	if _crouch_blend > 0.5: return "crouch"
 	return "stand"
+
+
+func set_first_person_hidden(hidden: bool) -> void:
+	if first_person_hidden == hidden:
+		return
+	first_person_hidden = hidden
+	if facing:
+		facing.visible = not hidden
 
 
 func _find_skeleton(node: Node) -> Skeleton3D:
@@ -521,10 +504,13 @@ func _die() -> void:
 	_prone_blend = 0.0
 	if _stance:
 		_stance.crouch = 0.0
+		_stance.prone = 0.0
 		_stance.crawl = 0.0
 	if facing:
-		facing.position.y = 0.0
-		facing.rotation.x = 0.0
+		facing.position = Vector3.ZERO
+		facing.rotation = Vector3(0.0, PI, 0.0)
+		facing.visible = true
+	first_person_hidden = false
 	if tree:
 		tree.active = false
 	if player:
@@ -552,10 +538,13 @@ func revive() -> void:
 	_crouch_blend = 0.0
 	_prone_blend = 0.0
 	if facing:
-		facing.position.y = 0.0
-		facing.rotation.x = 0.0
+		facing.position = Vector3.ZERO
+		facing.rotation = Vector3(0.0, PI, 0.0)
+		facing.visible = true
+	first_person_hidden = false
 	if _stance:
 		_stance.crouch = 0.0
+		_stance.prone = 0.0
 		_stance.crawl = 0.0
 	if model: model.rotation = Vector3.ZERO
 	if tree:
@@ -586,36 +575,50 @@ func attach_flashlight(light: SpotLight3D) -> void:
 	_flashlight_light = light
 	flashlight_model = Node3D.new()
 	flashlight_model.name = "Flashlight"
-	var body := MeshTools.material(Color("283033"), 0.42, 0.65)
-	var grip := MeshTools.material(Color("151a1c"), 0.9)
-	var lens := MeshTools.material(Color("ffe6a6"), 0.2)
-	lens.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var barrel := MeshTools.cylinder(flashlight_model, 0.045, 0.24, Vector3.ZERO, body, 12)
-	barrel.rotation.x = PI * 0.5
-	var head := MeshTools.cylinder(flashlight_model, 0.075, 0.09, Vector3(0, 0, -0.15), body, 12)
-	head.rotation.x = PI * 0.5
-	var glass := MeshTools.cylinder(flashlight_model, 0.06, 0.009, Vector3(0, 0, -0.2), lens, 12)
-	glass.rotation.x = PI * 0.5
-	MeshTools.box(flashlight_model, Vector3(0.025, 0.018, 0.07), Vector3(0, 0.047, 0.015), grip)
+	_flashlight_lens = build_flashlight_mesh(flashlight_model, false)
 	flashlight_model.add_child(light)
-	light.position = Vector3(0, 0, -0.23)
+	light.position = Vector3(0, 0, -0.22)
+	var hand := _find_hand_socket(model, "l")
+	var parent_node: Node3D = hand if hand else facing
+	parent_node.add_child(flashlight_model)
+	# In KayKit handslot_l, local +Y points forward out of the fist; rotate +90° around X so
+	# the flashlight head (-Z) aligns with +Y and swings naturally with every arm/hand motion.
+	if hand:
+		flashlight_model.position = Vector3(0.0, 0.02, 0.0)
+		flashlight_model.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	else:
+		flashlight_model.position = Vector3(-0.35, 0.55, 0.1)
+		flashlight_model.rotation = Vector3.ZERO
 	set_flashlight(false)
 
 
 func set_flashlight(enabled: bool) -> void:
 	if flashlight_model == null: return
-	var destination: Node3D = facing
-	if enabled:
-		var hand := _find_hand_socket(model, "l")
-		if hand: destination = hand
-	if flashlight_model.get_parent() == null:
-		destination.add_child(flashlight_model)
-	elif flashlight_model.get_parent() != destination:
-		flashlight_model.reparent(destination, false)
-	flashlight_model.position = Vector3.ZERO if enabled else Vector3(-0.25, 0.88, 0.13)
-	flashlight_model.rotation = Vector3.ZERO if enabled else Vector3(0, 0, -0.35)
+	var hand := _find_hand_socket(model, "l")
+	if hand and flashlight_model.get_parent() != hand:
+		flashlight_model.reparent(hand, false)
+		flashlight_model.position = Vector3(0.0, 0.02, 0.0)
+		flashlight_model.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	if _flashlight_lens:
+		_flashlight_lens.albedo_color = Color("ffe6a6") if enabled else Color("364044")
+		_flashlight_lens.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if enabled else BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	if _flashlight_light:
 		_flashlight_light.visible = enabled
+
+
+static func build_flashlight_mesh(root: Node3D, lit: bool) -> StandardMaterial3D:
+	var body := MeshTools.material(Color("283033"), 0.42, 0.65)
+	var grip := MeshTools.material(Color("151a1c"), 0.9)
+	var lens := MeshTools.material(Color("ffe6a6") if lit else Color("364044"), 0.2, 0.35)
+	lens.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if lit else BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	var barrel := MeshTools.cylinder(root, 0.036, 0.22, Vector3(0, 0, -0.02), body, 12)
+	barrel.rotation.x = PI * 0.5
+	var head := MeshTools.cylinder(root, 0.058, 0.08, Vector3(0, 0, -0.15), body, 12)
+	head.rotation.x = PI * 0.5
+	var glass := MeshTools.cylinder(root, 0.048, 0.008, Vector3(0, 0, -0.192), lens, 12)
+	glass.rotation.x = PI * 0.5
+	MeshTools.box(root, Vector3(0.02, 0.015, 0.055), Vector3(0, 0.038, -0.02), grip)
+	return lens
 
 
 ## Procedural weapon meshes shared by the hand socket and the pickups on the ground.
@@ -685,14 +688,17 @@ func is_playing_action() -> bool:
 	return _action_left > 0.0
 
 
-## Applied after the animation tree so a crouch can bend the knees without scaling the mesh.
+## Applied after the animation tree so a crouch can bend the knees and prone can look ahead
+## and crawl naturally without scaling the mesh or lying sideways.
 class StanceModifier extends SkeletonModifier3D:
 	var crouch := 0.0
+	var prone := 0.0
 	var crawl := 0.0
 	var _upper: Array[int] = []
 	var _lower: Array[int] = []
 	var _foot: Array[int] = []
 	var _spine: Array[int] = []
+	var _head := -1
 	var _phase := 0.0
 	var _holding := false
 
@@ -705,11 +711,12 @@ class StanceModifier extends SkeletonModifier3D:
 			elif bone.begins_with("lowerleg"): _lower.append(i)
 			elif bone.begins_with("foot"): _foot.append(i)
 			elif bone == "spine" or bone == "chest": _spine.append(i)
+			elif bone == "head": _head = i
 
 	func _process_modification() -> void:
 		var skeleton := get_skeleton()
 		if skeleton == null: return
-		if crouch < 0.02 and crawl < 0.02:
+		if crouch < 0.02 and prone < 0.02 and crawl < 0.02:
 			if _holding:
 				_clear(skeleton)
 				_holding = false
@@ -717,15 +724,17 @@ class StanceModifier extends SkeletonModifier3D:
 		_holding = true
 		_phase += 0.16
 		for i in _upper.size():
-			var extra := sin(_phase + float(i) * PI) * 0.45 * crawl
+			var extra := sin(_phase + float(i) * PI) * 0.35 * crawl
 			_bend(skeleton, _upper[i], 1.45 * crouch + extra)
 		for i in _lower.size():
-			var extra := sin(_phase + float(i) * PI + 0.8) * 0.35 * crawl
+			var extra := sin(_phase + float(i) * PI + 0.8) * 0.25 * crawl
 			_bend(skeleton, _lower[i], -1.55 * crouch + extra)
 		for i in _foot.size():
-			_bend(skeleton, _foot[i], 0.65 * crouch)
+			_bend(skeleton, _foot[i], 0.65 * crouch - 0.55 * prone)
 		for i in _spine.size():
-			_bend(skeleton, _spine[i], 0.22 * crouch)
+			_bend(skeleton, _spine[i], 0.22 * crouch - 0.12 * prone)
+		if _head >= 0:
+			_bend(skeleton, _head, -1.08 * prone)
 
 	func _clear(skeleton: Skeleton3D) -> void:
 		for idx in _upper:
@@ -736,6 +745,8 @@ class StanceModifier extends SkeletonModifier3D:
 			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
 		for idx in _spine:
 			skeleton.set_bone_global_pose_override(idx, Transform3D(), 0.0, false)
+		if _head >= 0:
+			skeleton.set_bone_global_pose_override(_head, Transform3D(), 0.0, false)
 
 	func _bend(skeleton: Skeleton3D, idx: int, angle: float) -> void:
 		if absf(angle) < 0.001:

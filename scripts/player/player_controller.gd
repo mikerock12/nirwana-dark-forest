@@ -14,6 +14,7 @@ var visual: CharacterVisual
 var pivot: Node3D
 var spring: SpringArm3D
 var camera: Camera3D
+var fps_view: FirstPersonView
 var flashlight: SpotLight3D
 var flashlight_enabled := false
 var aim_offset := Vector2.ZERO
@@ -122,6 +123,11 @@ func _build_camera() -> void:
 	camera.near = 0.1
 	camera.far = 650
 	spring.add_child(camera)
+	fps_view = FirstPersonView.new()
+	camera.add_child(fps_view)
+	fps_view.setup(character)
+	fps_view.equip_weapon(equipped)
+	fps_view.set_flashlight(flashlight_enabled)
 	camera.current = true
 
 
@@ -136,17 +142,10 @@ func _input(event: InputEvent) -> void:
 
 
 func apply_mouse_motion(motion: Vector2) -> void:
-	yaw -= motion.x * sensitivity
-	pitch = clampf(pitch - motion.y * sensitivity, -1.1, 1.15)
-	_move_reticle(motion * 0.42)
-
-
-func _move_reticle(motion: Vector2) -> void:
-	if not aiming and str(_weapon_info().get("kind", "melee")) != "firearm":
-		return
-	var viewport_size := get_viewport().get_visible_rect().size
-	var limit := Vector2(minf(360.0, viewport_size.x * 0.28), minf(190.0, viewport_size.y * 0.27))
-	aim_offset = (aim_offset + motion).clamp(-limit, limit)
+	var scale := 0.72 if aiming else 1.0
+	yaw -= motion.x * sensitivity * scale
+	pitch = clampf(pitch - motion.y * sensitivity * scale, -1.1, 1.15)
+	aim_offset = Vector2.ZERO
 
 
 func aim_screen_point() -> Vector2:
@@ -166,28 +165,26 @@ func _physics_process(delta: float) -> void:
 		return
 	if state.state != "alive" or not state.connected:
 		velocity = Vector3.ZERO
+		if aiming:
+			aiming = false
+			_sync_aim_view(delta)
 		return
 	# Facing lives on the visual. A tilted body makes floor snap and the capsule orbit.
 	if rotation.length_squared() > 0.000001:
 		rotation = Vector3.ZERO
 	var input := _read_input(delta)
 	_last_input = input
+	aiming = bool(input["held"].get("aim", false))
 	if is_local and touch_look != Vector2.ZERO:
 		# Swipe-to-look works regardless of mouse mode (Android never captures the mouse).
 		var scale := touch_sensitivity * (0.55 if aiming else 1.0)
 		yaw -= touch_look.x * TOUCH_YAW_PER_PIXEL * scale
 		pitch = clampf(pitch - touch_look.y * TOUCH_PITCH_PER_PIXEL * scale, -1.1, 1.15)
-		_move_reticle(touch_look * 0.65)
+		aim_offset = Vector2.ZERO
 		touch_look = Vector2.ZERO
-	if pivot:
-		pivot.rotation = Vector3(pitch, yaw, 0)
-		pivot.position.x = lerpf(pivot.position.x, 0.52 if aiming else 0.0, 1.0 - exp(-10.0 * delta))
-		spring.spring_length = lerpf(spring.spring_length, 2.25 if aiming else 4.4, 1.0 - exp(-camera_smoothing * delta))
-		camera.fov = lerpf(camera.fov, (fov - 13.0) if aiming else fov, 1.0 - exp(-8.0 * delta))
 	var direction := Vector3(input["move"].x, 0, input["move"].y)
 	direction = Basis(Vector3.UP, yaw) * direction
 	if direction.length_squared() > 1.0: direction = direction.normalized()
-	aiming = bool(input["held"].get("aim", false))
 	_update_posture(input, delta)
 	dodge_cooldown = maxf(0.0, dodge_cooldown - delta)
 	if input["just"].has("dodge") and dodge_cooldown <= 0.0 and state.stamina >= 25.0:
@@ -233,12 +230,43 @@ func _physics_process(delta: float) -> void:
 	_sync_collider_pose()
 	visual.set_stance(crouched, prone, delta)
 	visual.locomotion(aiming, delta)
-	var cam_y := 0.42 if prone else (0.95 if crouched else 1.52)
+	_sync_aim_view(delta)
 	_orient_flashlight()
-	if pivot:
-		pivot.position.y = lerpf(pivot.position.y, cam_y, 1.0 - exp(-8.0 * delta))
 	_handle_commands(input)
 	moved.emit(player_id, global_position, visual.rotation.y, direction.length())
+
+
+func _sync_aim_view(delta: float) -> void:
+	var fps_active := is_local and aiming
+	var cam_y := 0.38 if prone else (0.98 if crouched else 1.52)
+	if visual:
+		visual.set_first_person_hidden(fps_active)
+	if fps_view:
+		fps_view.visible = fps_active
+		if fps_active:
+			fps_view.update_motion(Vector2(velocity.x, velocity.z).length(), delta)
+	if pivot:
+		pivot.rotation = Vector3(pitch, yaw, 0)
+		if fps_active:
+			aim_offset = Vector2.ZERO
+			pivot.position.x = 0.0
+			pivot.position.y = lerpf(pivot.position.y, cam_y, 1.0 - exp(-16.0 * delta))
+			spring.spring_length = 0.0
+			camera.position.z = -0.22
+			camera.near = 0.03
+			camera.fov = lerpf(camera.fov, fov - 10.0, 1.0 - exp(-12.0 * delta))
+		else:
+			pivot.position.x = lerpf(pivot.position.x, 0.0, 1.0 - exp(-12.0 * delta))
+			pivot.position.y = lerpf(pivot.position.y, cam_y, 1.0 - exp(-8.0 * delta))
+			spring.spring_length = lerpf(spring.spring_length, 4.4, 1.0 - exp(-camera_smoothing * delta))
+			camera.position.z = lerpf(camera.position.z, 0.0, 1.0 - exp(-16.0 * delta))
+			camera.near = 0.1
+			camera.fov = lerpf(camera.fov, fov, 1.0 - exp(-10.0 * delta))
+
+
+func trigger_fps_action(action_name: String) -> void:
+	if fps_view:
+		fps_view.trigger_action(action_name)
 
 
 func _read_input(delta: float) -> Dictionary:
@@ -357,24 +385,49 @@ func _assisted_direction(origin: Vector3, direction: Vector3) -> Vector3:
 func equip(weapon_id: String) -> void:
 	equipped = weapon_id
 	visual.equip_weapon(weapon_id)
+	if fps_view:
+		fps_view.equip_weapon(weapon_id)
 
 
 func set_flashlight(enabled: bool) -> void:
 	flashlight_enabled = enabled
 	flashlight.visible = enabled
 	visual.set_flashlight(enabled)
+	if fps_view:
+		fps_view.set_flashlight(enabled)
+	_orient_flashlight()
 
 
 func _orient_flashlight() -> void:
-	if not flashlight_enabled or visual.flashlight_model == null:
+	if flashlight == null or visual == null or visual.flashlight_model == null:
 		return
-	var target := global_position - visual.global_basis.z * 24.0 + Vector3.UP * 1.2
+	var fps_active := is_local and aiming and fps_view != null and fps_view.visible
+	if fps_active and fps_view.flashlight_socket != null:
+		if flashlight.get_parent() != fps_view.flashlight_socket:
+			flashlight.reparent(fps_view.flashlight_socket, false)
+		flashlight.position = Vector3.ZERO
+		flashlight.rotation = Vector3.ZERO
+		flashlight.visible = flashlight_enabled
+		return
+	if flashlight.get_parent() != visual.flashlight_model:
+		flashlight.reparent(visual.flashlight_model, false)
+	flashlight.position = Vector3(0, 0, -0.22)
+	flashlight.visible = flashlight_enabled
+	if not flashlight_enabled:
+		flashlight.rotation = Vector3.ZERO
+		return
+	# Keep the flashlight mesh naturally gripped in handslot_l; only steer the SpotLight3D beam
+	# gently toward the camera/facing forward view so illumination stays useful while arms swing.
+	var target := global_position - visual.global_basis.z * 24.0 + Vector3.UP * 1.15
 	if camera:
-		target = visual.flashlight_model.global_position - camera.global_basis.z * 24.0
-	visual.flashlight_model.look_at(target, Vector3.UP)
+		target = flashlight.global_position - camera.global_basis.z * 24.0
+	if flashlight.is_inside_tree() and target.distance_squared_to(flashlight.global_position) > 0.01:
+		flashlight.look_at(target, Vector3.UP)
 
 
 func muzzle_position() -> Vector3:
+	if is_local and aiming and fps_view and fps_view.visible:
+		return fps_view.muzzle_world_position()
 	if visual.weapon_muzzle:
 		return visual.weapon_muzzle.global_position
 	return global_position + Vector3.UP * (0.32 if prone else (0.85 if crouched else 1.4)) - visual.global_basis.z * 0.55
@@ -606,14 +659,18 @@ func shot_from_aim(aim_origin: Variant, aim_direction: Vector3, aim_range: float
 		if not hit.is_empty():
 			aim_point = hit.position
 	var muzzle := muzzle_position()
-	if (aim_point - muzzle).dot(direction) < 0.6:
-		aim_point = muzzle + direction * reach
-	var shot := aim_point - muzzle
+	var ray_origin := muzzle
+	if (aim_point - muzzle).dot(direction) < 0.2:
+		# Target is right in front of the camera (point-blank in FPS view): trace from camera origin.
+		ray_origin = from
+		if (aim_point - from).length_squared() < 0.04:
+			aim_point = from + direction * reach
+	var shot := aim_point - ray_origin
 	if shot.length_squared() < 0.0001 or not shot.is_finite():
 		shot = direction
 	else:
 		shot = shot.normalized()
-	return {"origin": muzzle, "direction": shot, "mask": mask}
+	return {"origin": ray_origin, "muzzle": muzzle, "direction": shot, "mask": mask}
 
 
 func _vector3_or_invalid(value: Variant) -> Vector3:

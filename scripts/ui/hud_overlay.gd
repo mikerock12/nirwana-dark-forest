@@ -91,12 +91,14 @@ func build(game: GameSession, id: String, controller: SurvivorController) -> voi
 	_message.offset_top = 115
 	_message.offset_bottom = 155
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_crosshair = _label(Vector2(-10, -20), 28)
+	_crosshair = _label(Vector2(-20, -20), 28)
 	_crosshair.set_anchors_and_offsets_preset(PRESET_CENTER)
-	_crosshair.offset_left = -10
-	_crosshair.offset_right = 30
+	_crosshair.offset_left = -20
+	_crosshair.offset_right = 20
 	_crosshair.offset_top = -20
 	_crosshair.offset_bottom = 20
+	_crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_crosshair.text = "·"
 
 
@@ -173,8 +175,8 @@ func _process(delta: float) -> void:
 	var firearm: bool = session.weapons.get(player.equipped, {}).get("kind") == "firearm"
 	_crosshair.visible = player.aiming or (firearm and InputBindings.is_touch_device())
 	_crosshair.text = "+" if player.aiming else "·"
-	_crosshair.offset_left = player.aim_offset.x - 10
-	_crosshair.offset_right = player.aim_offset.x + 30
+	_crosshair.offset_left = player.aim_offset.x - 20
+	_crosshair.offset_right = player.aim_offset.x + 20
 	_crosshair.offset_top = player.aim_offset.y - 20
 	_crosshair.offset_bottom = player.aim_offset.y + 20
 	_fps.visible = show_fps
