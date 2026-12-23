@@ -42,7 +42,7 @@ func setup(id: String, type_id: String, data: Dictionary, game: GameSession, ter
 	hp = max_hp
 	_rng.seed = seed_value ^ id.hash()
 	collision_layer = 4
-	collision_mask = 1 | 2 | 4 | 8 | 16
+	collision_mask = 1 | 4 | 16
 	motion_mode = MOTION_MODE_GROUNDED
 	up_direction = Vector3.UP
 	floor_stop_on_slope = true

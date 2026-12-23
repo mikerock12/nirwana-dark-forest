@@ -153,7 +153,7 @@ func _style(color: Color) -> StyleBoxFlat:
 
 
 func _process(delta: float) -> void:
-	if session == null or not session.players.has(local_id): return
+	if session == null or not session.players.has(local_id) or not is_instance_valid(player): return
 	var state: PlayerState = session.players[local_id]
 	_hp.value = state.hp
 	_stamina.value = state.stamina

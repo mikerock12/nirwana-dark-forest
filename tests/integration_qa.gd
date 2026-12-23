@@ -593,6 +593,37 @@ func _check_coop_sync(player: SurvivorController) -> void:
 	check(mover.hp < mover_hp, "authoritative shot registers reliably on slightly-offset moving monster")
 	app.spawns.enemies.erase(mover.entity_id)
 	mover.queue_free()
+	# 6. Co-op second player spawn always sits above rendered terrain (never buried on sloped seeds).
+	var p2_spawn := app.world.player_spawn_position(1)
+	var p2_ground := app.world.surface_height_at(p2_spawn.x, p2_spawn.z)
+	check(p2_spawn.y >= p2_ground + 0.05 and not app.world._near_tree(p2_spawn.x, p2_spawn.z, 0.8), "co-op player 2 spawn sits above ground and clear of trees (dy %.2f)" % (p2_spawn.y - p2_ground))
+	# 7. safe_position() avoids tree trunks across repeated respawn samples.
+	var tree_clear := true
+	for _s in 30:
+		var rp := app.world.safe_position(app.world.safe_spawn, 10.0, 60.0)
+		if app.world._near_tree(rp.x, rp.z, 0.9):
+			tree_clear = false
+			break
+	check(tree_clear, "respawn safe_position avoids tree trunks")
+	# 8. Anti-burial recovery rescues a survivor immediately if pushed below terrain.
+	var bury_pos := Vector3(-40.0, app.world.surface_height_at(-40.0, 25.0) - 2.0, 25.0)
+	partner.global_position = bury_pos
+	partner.velocity = Vector3(0.0, -5.0, 0.0)
+	partner._recover_from_terrain()
+	check(partner.global_position.y >= app.world.surface_height_at(-40.0, 25.0), "anti-burial recovery lifts survivor above terrain")
+	# 9. Remote posture sync converges directly to desired stance and prone in cabin corner can stand/move out.
+	var cabin_pt: Vector2 = ForestWorld.CABIN_POINTS[0]
+	var cabin_y := app.world.surface_height_at(cabin_pt.x, cabin_pt.y)
+	partner.global_position = Vector3(cabin_pt.x + 2.9, cabin_y + 0.05, cabin_pt.y - 2.6)
+	partner.velocity = Vector3.ZERO
+	partner.set_remote_input({"move": [0.0, 0.0], "yaw": 0.0, "pitch": 0.0, "posture": "prone", "held": {}, "just": []})
+	partner._physics_process(1.0 / 60.0)
+	var became_prone := partner.prone
+	partner.set_remote_input({"move": [-1.0, 1.0], "yaw": 0.0, "pitch": 0.0, "posture": "stand", "held": {}, "just": []})
+	var corner_start := partner.global_position
+	for _i in 35:
+		partner._physics_process(1.0 / 60.0)
+	check(became_prone and not partner.prone and corner_start.distance_to(partner.global_position) > 0.6, "remote posture sync works and survivor cannot get trapped prone in cabin corner")
 	partner.queue_free()
 	app.session.players.erase("partner")
 	player.equip("knife")
@@ -655,6 +686,13 @@ func _touch() -> void:
 	check(touch.sprinting and touch.move.length() > 0.9, "full push sprints")
 	_touch_event(touch, 1, left, false)
 	check(touch.move == Vector2.ZERO and not touch.sprinting and touch.buttons.get("attack", false), "independent finger release")
+	# Simulated missed Android touch-up: pressing same finger index again recovers stick instead of locking.
+	_touch_event(touch, 7, left, true)
+	_drag_event(touch, 7, left + Vector2(45, 0))
+	_touch_event(touch, 7, left + Vector2(10, 0), true)
+	_drag_event(touch, 7, left + Vector2(55, 0))
+	check(touch.move.x > 0.4, "touch stick recovers if Android misses a finger release")
+	_touch_event(touch, 7, left, false)
 	_touch_event(touch, 2, right, false)
 	_touch_event(touch, 3, positions["attack"], false)
 	check(touch.consume_look() == Vector2.ZERO and not touch.buttons.get("attack", false), "touch release")

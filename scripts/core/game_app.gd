@@ -26,6 +26,7 @@ var _spectator: Camera3D
 var _capture_path := ""
 var _network_message := ""
 var _host_lost_msec := 0
+var _reconnect_retry_left := 0.0
 var _last_items_signature := ""
 var _last_inventory_signatures: Dictionary = {}
 const ITEM_SOUNDS := {"medkit": "medkit", "bandage": "bandage", "water": "drink", "fruit": "eat", "canned_food": "eat", "cooked_meat": "eat", "raw_meat": "eat"}
@@ -169,7 +170,7 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 		var authority: bool = network.role != "client"
 		var controller := SurvivorController.new()
 		add_child(controller)
-		controller.position = world.safe_spawn + Vector3(index * 2.2, 0.1, index * 1.5)
+		controller.position = world.player_spawn_position(index)
 		controller.setup(id, str(participant["character"]), local, authority, session, world)
 		controller.sensitivity = settings.values["mouse_sensitivity"]
 		controller.pad_sensitivity = settings.values["pad_sensitivity"]
@@ -273,9 +274,14 @@ func _top_up_loot(delta: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	if session == null or not session.started or session.ended: return
-	if _host_lost_msec > 0 and Time.get_ticks_msec() - _host_lost_msec >= MatchRules.RECONNECT_GRACE_SECONDS * 1000:
-		session.finish("Host desconectou", false)
-		return
+	if _host_lost_msec > 0:
+		if Time.get_ticks_msec() - _host_lost_msec >= MatchRules.RECONNECT_GRACE_SECONDS * 1000:
+			session.finish("Host desconectou", false)
+			return
+		_reconnect_retry_left -= delta
+		if _reconnect_retry_left <= 0.0 and network.role == "client" and network.peer == null and network.has_meta("last_address"):
+			_reconnect_retry_left = 2.5
+			network.join_game(network.get_meta("last_address"), settings.values["profile_name"], ui._character, network.reconnect_token)
 	var is_host := network.role != "client"
 	if is_host:
 		session.tick(delta)
@@ -848,7 +854,7 @@ func _on_respawn(player_id: String) -> void:
 	var near := actor.global_position
 	for id in controllers:
 		if id != player_id and session.players[id].state == "alive": near = controllers[id].global_position
-	actor.global_position = world.safe_position(near, 8.0, 18.0)
+	actor.global_position = world.safe_position(near, 8.0, 18.0) + Vector3.UP * 0.12
 	actor.prone = false
 	actor.crouched = false
 	actor._crouch_hold = 0.0
@@ -1151,9 +1157,12 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_quit_clean.call_deferred()
 		return
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session and session.started and network.role == "offline" and "--qa-play" not in OS.get_cmdline_user_args():
-		get_tree().paused = true
-		if is_instance_valid(ui): ui.show_pause()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if is_instance_valid(ui) and is_instance_valid(ui.touch):
+			ui.touch.release_all()
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session and session.started and network.role == "offline" and "--qa-play" not in OS.get_cmdline_user_args():
+			get_tree().paused = true
+			if is_instance_valid(ui): ui.show_pause()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and network.role == "client" and network.peer == null and network.has_meta("last_address"):
 		network.join_game(network.get_meta("last_address"), settings.values["profile_name"], ui._character, network.reconnect_token)
 

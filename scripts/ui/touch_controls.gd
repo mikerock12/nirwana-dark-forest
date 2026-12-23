@@ -87,6 +87,11 @@ func release_all() -> void:
 	_finger_actions.clear()
 
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		release_all()
+
+
 func _input(event: InputEvent) -> void:
 	if not visible: return
 	if event is InputEventScreenTouch:
@@ -97,8 +102,14 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_touch(event: InputEventScreenTouch) -> void:
+	if size.x <= 1.0 or size.y <= 1.0:
+		size = get_viewport().get_visible_rect().size
 	var p: Vector2 = event.position
 	if event.pressed:
+		if event.index == _move_finger:
+			_move_finger = -1
+			move = Vector2.ZERO
+			sprinting = false
 		if edit_mode:
 			if _done_rect().has_point(p):
 				edit_mode = false

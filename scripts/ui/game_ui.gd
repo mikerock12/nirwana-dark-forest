@@ -62,6 +62,7 @@ func _base(dark: bool = true) -> Control:
 		remove_child(previous)
 		previous.queue_free()
 	if dark:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if not is_instance_valid(_backdrop):
 			_backdrop = MenuBackdrop.new()
 			add_child(_backdrop)
@@ -611,6 +612,9 @@ func _process(_delta: float) -> void:
 
 func show_pause() -> void:
 	if is_instance_valid(_pause_panel): return
+	if is_instance_valid(touch):
+		touch.release_all()
+		touch.visible = false
 	_pause_panel = PanelContainer.new()
 	_pause_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_pause_panel.offset_left = -210
@@ -626,10 +630,11 @@ func show_pause() -> void:
 	_text(box, "Solo: simulação pausada. Co-op: a simulação continua.", 14)
 	_button(box, "CONTINUAR", func(): close_pause(); resume_requested.emit())
 	_button(box, "CONFIGURAÇÕES", func(): show_settings("game"))
-	if is_instance_valid(touch) and touch.visible:
+	if is_instance_valid(touch) and _touch_ui():
 		_button(box, "PERSONALIZAR TOQUE", func():
 			close_pause()
 			touch.release_all()
+			touch.visible = true
 			touch.edit_mode = true
 			touch.queue_redraw()
 		)
@@ -642,15 +647,21 @@ func close_pause() -> void:
 	if is_instance_valid(_pause_panel):
 		_pause_panel.hide()
 		_pause_panel.queue_free()
-	if is_instance_valid(touch) and not touch.visible: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_pause_panel = null
+	if is_instance_valid(touch):
+		touch.visible = _touch_ui() and not is_instance_valid(_inventory_panel)
+		if not touch.visible and not is_instance_valid(_inventory_panel):
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func toggle_inventory() -> void:
 	if is_instance_valid(_inventory_panel):
-		_inventory_panel.hide()
-		_inventory_panel.queue_free()
+		close_inventory()
 		return
 	if not is_instance_valid(hud) or hud.session == null: return
+	if is_instance_valid(touch):
+		touch.release_all()
+		touch.visible = false
 	_inventory_panel = PanelContainer.new()
 	_inventory_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_inventory_panel.offset_left = -330
@@ -699,7 +710,10 @@ func close_inventory() -> void:
 	if is_instance_valid(_inventory_panel):
 		_inventory_panel.hide()
 		_inventory_panel.queue_free()
-	if _in_match() and is_instance_valid(touch) and not touch.visible:
+	_inventory_panel = null
+	if is_instance_valid(touch):
+		touch.visible = _touch_ui() and not is_instance_valid(_pause_panel)
+	if _in_match() and not _touch_ui() and not is_instance_valid(_pause_panel):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 

@@ -207,6 +207,7 @@ func can_start() -> bool:
 
 func start_match(seed_value: int, rules: Dictionary) -> bool:
 	if not can_start(): return false
+	_last_sequences.clear()
 	match_active = true
 	rpc_start.rpc(seed_value, MatchRules.validated(rules), participants)
 	match_started.emit(seed_value, MatchRules.validated(rules), participants.duplicate(true))

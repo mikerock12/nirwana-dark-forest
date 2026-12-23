@@ -29,6 +29,7 @@ var clutter: GroundClutter
 var shelters: Array[AABB] = []
 var fire_positions: Array[Vector3] = []
 var fire_lights: Array[OmniLight3D] = []
+var tree_obstacles: Array[Vector3] = []
 var safe_spawn := Vector3(-25, 0, 10)
 ## World-space samples of each cabin door, filled by _cabin. outside/inside are capsule centers.
 var cabin_entries: Array[Dictionary] = []
@@ -199,21 +200,53 @@ func near_fire(point: Vector3) -> bool:
 	return false
 
 
+func player_spawn_position(index: int) -> Vector3:
+	var offsets := [
+		Vector2(0.0, 0.0),
+		Vector2(2.2, 1.5),
+		Vector2(-2.2, 1.5),
+		Vector2(2.2, -1.5),
+		Vector2(-2.2, -1.5),
+		Vector2(0.0, 2.6),
+	]
+	var preferred: Vector2 = offsets[index % offsets.size()]
+	var base := Vector2(safe_spawn.x, safe_spawn.z)
+	for attempt in offsets.size():
+		var off: Vector2 = preferred if attempt == 0 else offsets[(index + attempt) % offsets.size()]
+		var candidate := base + off
+		if absf(candidate.x) < 15.0: continue
+		var ground_y := surface_height_at(candidate.x, candidate.y)
+		var point := Vector3(candidate.x, ground_y + 0.12, candidate.y)
+		if is_sheltered(point) or _near_tree(candidate.x, candidate.y, 1.2): continue
+		return point
+	return Vector3(safe_spawn.x, surface_height_at(safe_spawn.x, safe_spawn.z) + 0.12, safe_spawn.z)
+
+
+func _near_tree(x: float, z: float, margin: float) -> bool:
+	for tree in tree_obstacles:
+		var dx := x - tree.x
+		var dz := z - tree.z
+		var min_dist := tree.y + margin
+		if dx * dx + dz * dz < min_dist * min_dist:
+			return true
+	return false
+
+
 func safe_position(near: Vector3, minimum: float = 12.0, maximum: float = 30.0) -> Vector3:
-	for attempt in 32:
+	for attempt in 48:
 		var angle := _rng.randf() * TAU
 		var distance := _rng.randf_range(minimum, maximum)
 		var p := near + Vector3(cos(angle) * distance, 0, sin(angle) * distance)
 		p.x = clampf(p.x, -440, 440)
 		p.z = clampf(p.z, -440, 440)
-		if absf(p.x) < 18 or is_sheltered(p):
+		if absf(p.x) < 18 or is_sheltered(p) or _near_tree(p.x, p.z, 1.15):
 			continue
 		var ground_y := surface_height_at(p.x, p.z)
 		if ground_y < -1.0:
 			continue
 		p.y = ground_y
 		return p
-	return safe_spawn
+	return player_spawn_position(0)
 
 
 func _build_terrain() -> void:
@@ -491,6 +524,7 @@ func _build_vegetation() -> void:
 	rock_scene.free()
 	var cells: Dictionary = {}
 	var rocks: Array[Transform3D] = []
+	tree_obstacles.clear()
 	for i in 3200:
 		var x := _rng.randf_range(-465, 465)
 		var z := _rng.randf_range(-465, 465)
@@ -516,6 +550,7 @@ func _build_vegetation() -> void:
 		collision.shape = shape
 		body.add_child(collision)
 		add_child(body)
+		tree_obstacles.append(Vector3(x, shape.radius, z))
 	for i in 180:
 		var x := _rng.randf_range(-460, 460)
 		var z := _rng.randf_range(-460, 460)
@@ -615,8 +650,8 @@ func _cabin(at: Vector2, variant: int) -> void:
 	for x in [-3.25, 3.25]:
 		for z in [-2.8, 2.8]:
 			MeshTools.box(root, Vector3(0.18, 3.0, 0.18), Vector3(x, 1.65, z), _stone)
-	var table := MeshTools.box(root, Vector3(1.8, 0.12, 0.9), Vector3(1.7, 0.95, -1.5), _wood, true)
-	MeshTools.box(root, Vector3(0.15, 0.9, 0.15), Vector3(1.7, 0.45, -1.5), _wood, true)
+	var table := MeshTools.box(root, Vector3(1.8, 0.12, 0.9), Vector3(2.45, 0.95, -2.5), _wood, true)
+	MeshTools.box(root, Vector3(0.15, 0.9, 0.15), Vector3(2.45, 0.45, -2.5), _wood, true)
 	var world_center := root.global_position
 	shelters.append(AABB(world_center - Vector3(3.3, 0, 2.8), Vector3(6.6, 3.2, 5.6)))
 	cabin_entries.append({
