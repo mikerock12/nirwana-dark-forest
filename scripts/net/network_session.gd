@@ -7,6 +7,7 @@ signal lobby_changed(lobby: Dictionary)
 signal match_started(seed_value: int, rules: Dictionary, participants: Array)
 signal input_received(peer_id: int, packet: Dictionary)
 signal snapshot_received(snapshot: Dictionary)
+signal state_received(state: Dictionary)
 signal event_received(event: String, data: Dictionary)
 signal peer_lost(player_id: String)
 signal peer_reconnected(peer_id: int, player_id: String)
@@ -28,6 +29,7 @@ var participants: Array = []
 var ready_states: Dictionary = {}
 var match_active := false
 var last_snapshot: Dictionary = {}
+var last_state: Dictionary = {}
 var pending_result: Dictionary = {}
 var last_error := ""
 var _broadcast_left := 0.0
@@ -40,6 +42,9 @@ var _nonce := ""
 var _snapshot_id := 0
 var _snapshot_chunks: Dictionary = {}
 var _last_completed_snapshot := 0
+var _state_id := 0
+var _state_chunks: Dictionary = {}
+var _last_completed_state := 0
 
 
 func _ready() -> void:
@@ -269,6 +274,40 @@ func rpc_snapshot_chunk(snapshot_id: int, index: int, total: int, payload: Packe
 	snapshot_received.emit(snapshot)
 
 
+func broadcast_state(state: Dictionary) -> void:
+	if role != "host" or not match_active or state.is_empty(): return
+	last_state = state
+	_state_id += 1
+	var compressed := var_to_bytes(state).compress(FileAccess.COMPRESSION_GZIP)
+	if compressed.is_empty() or compressed.size() > 524288: return
+	var chunks := ceili(float(compressed.size()) / 1000.0)
+	for index in chunks:
+		rpc_state_chunk.rpc(_state_id, index, chunks, compressed.slice(index * 1000, mini(compressed.size(), (index + 1) * 1000)))
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func rpc_state_chunk(state_id: int, index: int, total: int, payload: PackedByteArray) -> void:
+	if role != "client" or state_id <= _last_completed_state or total <= 0 or total > 512 or index < 0 or index >= total or payload.size() > 1000: return
+	if not _state_chunks.has(state_id):
+		_state_chunks[state_id] = {"total": total, "parts": {}}
+	var chunk: Dictionary = _state_chunks[state_id]
+	chunk["parts"][index] = payload
+	if chunk["parts"].size() != total: return
+	var compressed := PackedByteArray()
+	for i in total: compressed.append_array(chunk["parts"][i])
+	_state_chunks.erase(state_id)
+	for old_id in _state_chunks.keys():
+		if old_id <= state_id: _state_chunks.erase(old_id)
+	if compressed.size() < 18 or compressed[0] != 0x1f or compressed[1] != 0x8b: return
+	var data := compressed.decompress_dynamic(1048576, FileAccess.COMPRESSION_GZIP)
+	if data.is_empty(): return
+	var state: Variant = bytes_to_var(data)
+	if not state is Dictionary or state.size() > 16: return
+	_last_completed_state = state_id
+	last_state = state
+	state_received.emit(state)
+
+
 func send_event(event: String, data: Dictionary) -> void:
 	if event not in ALLOWED_EVENTS or data.size() > 12: return
 	if role == "client": rpc_event.rpc_id(1, event, data)
@@ -419,8 +458,13 @@ func close() -> void:
 	_last_sequences.clear()
 	match_active = false
 	last_snapshot.clear()
+	last_state.clear()
+	_snapshot_id = 0
 	_snapshot_chunks.clear()
 	_last_completed_snapshot = 0
+	_state_id = 0
+	_state_chunks.clear()
+	_last_completed_state = 0
 	local_player_id = ""
 
 

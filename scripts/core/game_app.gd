@@ -104,6 +104,7 @@ func _connect_network() -> void:
 	network.match_started.connect(_start_match)
 	network.input_received.connect(_on_network_input)
 	network.snapshot_received.connect(_apply_snapshot)
+	network.state_received.connect(_apply_reliable_state)
 	network.event_received.connect(_on_network_event)
 	network.result_received.connect(_on_network_result)
 	network.rooms_changed.connect(ui.update_rooms)
@@ -282,6 +283,7 @@ func _physics_process(delta: float) -> void:
 		_snapshot_left -= delta
 		if network.role == "host" and _snapshot_left <= 0.0:
 			_snapshot_left = 1.0 / 30.0
+			_sync_reliable_state()
 			network.broadcast_snapshot(_make_snapshot())
 		_check_disconnected()
 	else:
@@ -897,16 +899,51 @@ func _on_network_result(summary: Dictionary) -> void:
 	ui.show_results(summary, history.best(str(summary.get("mode", "")), str(summary.get("difficulty", ""))))
 
 
+func _sync_reliable_state(force := false) -> void:
+	if session == null or network.role != "host": return
+	var payload: Dictionary = {}
+	var inventories: Dictionary = {}
+	for id in controllers:
+		if not session.players.has(id): continue
+		var inv: Dictionary = session.players[id].inventory.serialize()
+		var inv_sig := JSON.stringify(inv).sha256_text()
+		if force or _last_inventory_signatures.get(id, "") != inv_sig:
+			_last_inventory_signatures[id] = inv_sig
+			inventories[id] = inv
+	if not inventories.is_empty():
+		payload["inventories"] = inventories
+	var item_data: Array = []
+	for id in session.items:
+		var item: Dictionary = session.items[id].duplicate(true)
+		var p: Vector3 = item["position"]
+		item["position"] = [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)]
+		item["instance_id"] = id
+		item_data.append(item)
+	var items_sig := JSON.stringify(item_data).sha256_text()
+	if force or items_sig != _last_items_signature:
+		_last_items_signature = items_sig
+		payload["items"] = item_data
+	if not payload.is_empty():
+		network.broadcast_state(payload)
+
+
+func _apply_reliable_state(state: Dictionary) -> void:
+	if session == null or network.role != "client": return
+	_host_lost_msec = 0
+	var inventories: Dictionary = state.get("inventories", {})
+	for id in inventories:
+		if session.players.has(id):
+			session.players[id].inventory.restore(inventories[id], session.catalog)
+	if state.has("items"):
+		_sync_items(state.get("items", []))
+
+
 func _make_snapshot() -> Dictionary:
 	var players_data: Array = []
 	for id in controllers:
 		var controller: SurvivorController = controllers[id]
 		var serialized_state: Dictionary = session.players[id].serialize()
-		var inv_sig := JSON.stringify(serialized_state.get("inventory", {})).sha256_text()
-		if _last_inventory_signatures.get(id, "") == inv_sig:
-			serialized_state.erase("inventory")
-		else:
-			_last_inventory_signatures[id] = inv_sig
+		serialized_state.erase("inventory")
 		players_data.append({
 			"id": id,
 			"state": serialized_state,
@@ -918,20 +955,8 @@ func _make_snapshot() -> Dictionary:
 			"posture": controller.posture_name(),
 			"flashlight": controller.flashlight_enabled,
 		})
-	var item_data: Array = []
-	for id in session.items:
-		var item: Dictionary = session.items[id].duplicate(true)
-		var p: Vector3 = item["position"]
-		item["position"] = [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)]
-		item["instance_id"] = id
-		item_data.append(item)
 	var actors := spawns.snapshots()
-	var snapshot := {"players": players_data, "clock": session.clock.snapshot(), "score": session.score.serialize(), "enemies": actors["enemies"], "animals": actors["animals"], "vehicles": traffic.snapshots()}
-	var signature := JSON.stringify(item_data, "", true).sha256_text()
-	if signature != _last_items_signature:
-		_last_items_signature = signature
-		snapshot["items"] = item_data
-	return snapshot
+	return {"players": players_data, "clock": session.clock.snapshot(), "score": session.score.serialize(), "enemies": actors["enemies"], "animals": actors["animals"], "vehicles": traffic.snapshots()}
 
 
 func _apply_snapshot(snapshot: Dictionary) -> void:
@@ -1051,6 +1076,7 @@ func _on_peer_reconnected(_peer_id: int, player_id: String) -> void:
 		_disconnected.erase(player_id)
 		_last_items_signature = ""
 		_last_inventory_signatures.clear()
+		_sync_reliable_state(true)
 		network.broadcast_snapshot(_make_snapshot())
 
 
