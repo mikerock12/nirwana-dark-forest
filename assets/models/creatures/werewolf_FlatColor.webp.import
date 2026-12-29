@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bt171lsj3qkra"
-path="res://.godot/imported/werewolf_FlatColor.webp-07f505b14aee03c1c0aa5ec0f8ca98be.ctex"
+path.s3tc="res://.godot/imported/werewolf_FlatColor.webp-07f505b14aee03c1c0aa5ec0f8ca98be.s3tc.ctex"
+path.etc2="res://.godot/imported/werewolf_FlatColor.webp-07f505b14aee03c1c0aa5ec0f8ca98be.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "df7c82e09e5d4c2444277e104444d45a"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/creatures/werewolf_FlatColor.webp"
-dest_files=["res://.godot/imported/werewolf_FlatColor.webp-07f505b14aee03c1c0aa5ec0f8ca98be.ctex"]
+dest_files=["res://.godot/imported/werewolf_FlatColor.webp-07f505b14aee03c1c0aa5ec0f8ca98be.s3tc.ctex", "res://.godot/imported/werewolf_FlatColor.webp-07f505b14aee03c1c0aa5ec0f8ca98be.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -91,7 +91,13 @@ func _physics_process(delta: float) -> void:
 	state_time += delta
 	_sense_left -= delta
 	if _sense_left <= 0.0:
-		_sense_left = 0.20
+		# Technique 44 (AI LOD): keep 0.20 s sensing near any living player (co-op safe),
+		# relax slightly to 0.38 s when >75 m from all living players.
+		var min_d_sq := INF
+		for candidate in targets:
+			if is_instance_valid(candidate):
+				min_d_sq = minf(min_d_sq, global_position.distance_squared_to(candidate.global_position))
+		_sense_left = 0.38 if min_d_sq > 75.0 * 75.0 else 0.20
 		_choose_target()
 	if state == "stagger":
 		if state_time >= 0.28:

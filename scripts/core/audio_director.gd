@@ -81,6 +81,11 @@ static func ensure_buses() -> void:
 		reverb.dry = 1.0
 		reverb.wet = 0.1
 		AudioServer.add_bus_effect(sfx, reverb)
+	var amb := AudioServer.get_bus_index("Ambience")
+	if AudioServer.get_bus_effect_count(amb) == 0:
+		var lpf := AudioEffectLowPassFilter.new()
+		lpf.cutoff_hz = 18000.0
+		AudioServer.add_bus_effect(amb, lpf)
 
 
 func _stream(name: String) -> AudioStream:
@@ -231,7 +236,13 @@ func leave_world() -> void:
 
 
 ## danger: 0..1 from nearby hunting monsters.
-func update_world(clock: WorldClock, delta: float, danger: float) -> void:
+func update_world(clock: WorldClock, delta: float, danger: float, sheltered: bool = false) -> void:
+	var amb := AudioServer.get_bus_index("Ambience")
+	if amb >= 0 and AudioServer.get_bus_effect_count(amb) > 0:
+		var lpf := AudioServer.get_bus_effect(amb, 0) as AudioEffectLowPassFilter
+		if lpf:
+			var target_hz := 950.0 if sheltered else 18000.0
+			lpf.cutoff_hz = lerpf(lpf.cutoff_hz, target_hz, clampf(delta * 5.0, 0.0, 1.0))
 	var day := clock.daylight()
 	var raining: float = {"light_rain": 0.55, "heavy_rain": 0.9, "storm": 1.0}.get(clock.weather, 0.0)
 	var snowing: float = {"snow": 0.75, "blizzard": 1.0}.get(clock.weather, 0.0)

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bsh3jl5isw67r"
-path="res://.godot/imported/deer_deer-antlers.webp-c877a2036075182e9caf520ccee20213.ctex"
+path.s3tc="res://.godot/imported/deer_deer-antlers.webp-c877a2036075182e9caf520ccee20213.s3tc.ctex"
+path.etc2="res://.godot/imported/deer_deer-antlers.webp-c877a2036075182e9caf520ccee20213.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "ed903aae7c295015729c430c7fc53965"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/animals/deer_deer-antlers.webp"
-dest_files=["res://.godot/imported/deer_deer-antlers.webp-c877a2036075182e9caf520ccee20213.ctex"]
+dest_files=["res://.godot/imported/deer_deer-antlers.webp-c877a2036075182e9caf520ccee20213.s3tc.ctex", "res://.godot/imported/deer_deer-antlers.webp-c877a2036075182e9caf520ccee20213.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

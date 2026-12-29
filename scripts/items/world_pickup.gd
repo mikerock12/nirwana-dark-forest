@@ -54,6 +54,8 @@ func _build(ground_normal: Vector3) -> void:
 	var glow := MeshTools.material(Color("b7d6a0"))
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ring.material_override = glow
+	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ring.visibility_range_end = 55.0
 	_ring.position.y = 0.04
 	if ground_normal.length_squared() > 0.1:
 		var up := ground_normal.normalized()
@@ -62,6 +64,10 @@ func _build(ground_normal: Vector3) -> void:
 			var angle := acos(clampf(Vector3.UP.dot(up), -1.0, 1.0))
 			_ring.basis = Basis(axis, angle)
 	add_child(_ring)
+	# Distance-cull small item meshes beyond 58 m to save distant draw calls.
+	for child in _item_holder.find_children("*", "GeometryInstance3D", true, false):
+		(child as GeometryInstance3D).visibility_range_end = 58.0
+		(child as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Weapons and ammo throw a faint light column so they can be spotted between the trees.
 	var weapon := item_id in ["knife", "machete", "bat", "axe", "pistol", "revolver", "smg", "shotgun", "rifle", "hunting_rifle"]
 	if weapon or item_id.begins_with("ammo"):
@@ -82,6 +88,7 @@ func _build(ground_normal: Vector3) -> void:
 		light.cull_mode = BaseMaterial3D.CULL_DISABLED
 		beam.material_override = light
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.visibility_range_end = 70.0
 		beam.position.y = column.height * 0.5 + 0.04
 		add_child(beam)
 
@@ -89,5 +96,8 @@ func _build(ground_normal: Vector3) -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	if _item_holder:
+		var cam := get_viewport().get_camera_3d()
+		if cam != null and global_position.distance_squared_to(cam.global_position) > 48.0 * 48.0:
+			return
 		_item_holder.rotation.y += delta * 0.8
 		_item_holder.position.y = 0.22 + sin(_time * 2.2) * 0.04

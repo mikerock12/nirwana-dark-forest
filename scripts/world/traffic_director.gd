@@ -77,8 +77,10 @@ func _on_impact(car: VehicleActor, target: Node, damage: float) -> void:
 		target.kill(true)
 
 
-func set_night(night: bool) -> void:
-	for car in vehicles.values(): car.set_night(night)
+func set_night(night: bool, camera_pos: Vector3 = Vector3.INF) -> void:
+	for car in vehicles.values():
+		if is_instance_valid(car):
+			car.set_night(night, camera_pos)
 
 
 func snapshots() -> Array:

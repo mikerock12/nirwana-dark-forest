@@ -16,6 +16,9 @@ var spring: SpringArm3D
 var camera: Camera3D
 var fps_view: FirstPersonView
 var flashlight: SpotLight3D
+var flashlight_beam: MeshInstance3D
+var flashlight_beam_mat: ShaderMaterial
+var volumetric_beam_enabled := true
 var flashlight_enabled := false
 var aim_offset := Vector2.ZERO
 var equipped := "knife"
@@ -100,15 +103,55 @@ func setup(id: String, model: String, local: bool, authority: bool, game: GameSe
 	add_child(visual)
 	visual.build(character)
 	flashlight = SpotLight3D.new()
-	flashlight.spot_range = 24
-	flashlight.spot_angle = 44
-	flashlight.light_color = Color("ffe4b3")
-	flashlight.light_energy = 2.8
+	flashlight.spot_range = 28.0
+	flashlight.spot_angle = 40.0
+	flashlight.spot_attenuation = 1.25
+	flashlight.light_color = Color("ffe6b8")
+	flashlight.light_energy = 3.2
 	flashlight.shadow_enabled = false
+	_build_flashlight_beam()
 	visual.attach_flashlight(flashlight)
 	set_flashlight(false)
 	if is_local:
 		_build_camera()
+
+
+## Technique 13 (approximation): soft Fresnel-faded additive dust/mist cone attached to SpotLight3D.
+func _build_flashlight_beam() -> void:
+	flashlight_beam = MeshInstance3D.new()
+	flashlight_beam.name = "FlashlightBeam"
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.07
+	cone.bottom_radius = 2.15
+	cone.height = 11.0
+	cone.radial_segments = 14
+	cone.rings = 1
+	cone.cap_top = false
+	cone.cap_bottom = false
+	flashlight_beam.mesh = cone
+	flashlight_beam_mat = ShaderMaterial.new()
+	flashlight_beam_mat.shader = load("res://assets/shaders/flashlight_beam.gdshader")
+	flashlight_beam_mat.set_shader_parameter("beam_color", Color("ffe4a8"))
+	flashlight_beam_mat.set_shader_parameter("intensity", 0.22)
+	flashlight_beam.material_override = flashlight_beam_mat
+	flashlight_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Cylinder +Y points to top_radius (narrow tip) and -Y to bottom_radius (wide far end).
+	# Rotate -90° on X so narrow tip sits at lens (z=0) and wide cone extends forward along -Z!
+	flashlight_beam.rotation.x = -PI * 0.5
+	flashlight_beam.position = Vector3(0.0, 0.0, -5.65)
+	flashlight.add_child(flashlight_beam)
+
+
+func update_flashlight_atmosphere(daylight: float, fog_density: float, quality: String) -> void:
+	if flashlight:
+		flashlight.shadow_enabled = quality == "high" and is_local and flashlight_enabled
+	if flashlight_beam and flashlight_beam_mat:
+		var fps_active := is_local and aiming and fps_view != null and fps_view.visible
+		flashlight_beam.visible = flashlight_enabled and volumetric_beam_enabled and not fps_active
+		var darkness := 1.0 - clampf(daylight, 0.0, 1.0)
+		var mist := clampf(fog_density * 22.0, 0.0, 1.0)
+		var intensity := clampf(0.06 + darkness * 0.17 + mist * 0.14, 0.05, 0.34)
+		flashlight_beam_mat.set_shader_parameter("intensity", intensity)
 
 
 func _build_camera() -> void:
@@ -442,11 +485,14 @@ func _orient_flashlight() -> void:
 		flashlight.position = Vector3.ZERO
 		flashlight.rotation = Vector3.ZERO
 		flashlight.visible = flashlight_enabled
+		if flashlight_beam: flashlight_beam.visible = false
 		return
 	if flashlight.get_parent() != visual.flashlight_model:
 		flashlight.reparent(visual.flashlight_model, false)
 	flashlight.position = Vector3(0, 0, -0.22)
 	flashlight.visible = flashlight_enabled
+	if flashlight_beam:
+		flashlight_beam.visible = flashlight_enabled and volumetric_beam_enabled
 	if not flashlight_enabled:
 		flashlight.rotation = Vector3.ZERO
 		return

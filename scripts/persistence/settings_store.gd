@@ -12,10 +12,13 @@ func _ready() -> void:
 
 func defaults() -> Dictionary:
 	return {
-		"schema": 1, "profile_name": "Sobrevivente", "language": "pt_BR",
+		"schema": 2, "profile_name": "Sobrevivente", "language": "pt_BR",
 		"master": 0.9, "music": 0.65, "sfx": 0.9, "ambience": 0.8, "voice": 0.9,
 		"fullscreen": false, "resolution": "1280x720", "quality": "medium",
 		"fps_limit": 60, "render_scale": 1.0, "vsync": true, "show_fps": false,
+		"bloom_enabled": false, "color_grading_enabled": true,
+		"foliage_wind_enabled": true, "impostors_enabled": true,
+		"volumetric_beam_enabled": true, "dynamic_resolution": false,
 		"mouse_sensitivity": 0.0022, "pad_sensitivity": 2.2, "fov": 68.0,
 		"camera_smoothing": 12.0, "shoulder": 1, "deadzone": 0.18,
 		"hud_scale": 1.0, "high_contrast": false, "reduce_flashes": false,
@@ -39,7 +42,7 @@ func _sanitized(raw: Dictionary) -> Dictionary:
 	result["mouse_sensitivity"] = clampf(float(result["mouse_sensitivity"]), 0.0003, 0.008)
 	result["pad_sensitivity"] = clampf(float(result["pad_sensitivity"]), 0.4, 5.0)
 	result["fov"] = clampf(float(result["fov"]), 55.0, 95.0)
-	result["fps_limit"] = clampi(int(result["fps_limit"]), 30, 240)
+	result["fps_limit"] = clampi(int(result["fps_limit"]), 0, 240)
 	result["deadzone"] = clampf(float(result["deadzone"]), 0.05, 0.5)
 	result["touch_size"] = clampf(float(result["touch_size"]), 0.7, 1.5)
 	result["touch_look"] = clampf(float(result["touch_look"]), 0.3, 2.5)
@@ -68,7 +71,11 @@ func save() -> bool:
 
 
 func apply() -> void:
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if values["fullscreen"] else DisplayServer.WINDOW_MODE_WINDOWED)
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if values["fullscreen"] else DisplayServer.WINDOW_MODE_WINDOWED)
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(values.get("vsync", true)) else DisplayServer.VSYNC_DISABLED)
+		if is_inside_tree() and get_viewport() != null:
+			get_viewport().scaling_3d_scale = clampf(float(values.get("render_scale", 1.0)), 0.5, 1.0)
 	Engine.max_fps = int(values["fps_limit"])
 	Engine.physics_ticks_per_second = 60
 	for i in AudioServer.bus_count:

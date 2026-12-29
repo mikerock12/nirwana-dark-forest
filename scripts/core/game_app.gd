@@ -36,6 +36,27 @@ var _animal_states: Dictionary = {}
 var _step_distance: Dictionary = {}
 var _step_last: Dictionary = {}
 var _player_hp: Dictionary = {}
+var _qa_feature_overrides: Dictionary = {}
+var _dynres_cooldown := 0.0
+var _dynres_avg_ms := 16.67
+var _warmup_done := false
+
+
+func set_qa_feature_overrides(overrides: Dictionary) -> void:
+	_qa_feature_overrides = overrides.duplicate(true)
+	if overrides.has("pooling"):
+		Vfx.pooling_enabled = str(overrides["pooling"]) != "0"
+
+
+func apply_feature_overrides(overrides: Dictionary) -> void:
+	set_qa_feature_overrides(overrides)
+	if overrides.has("volumetric_beam"):
+		var on := str(overrides["volumetric_beam"]) != "0"
+		for c in controllers.values():
+			if is_instance_valid(c):
+				c.volumetric_beam_enabled = on
+	if overrides.has("dynamic_resolution"):
+		settings.values["dynamic_resolution"] = str(overrides["dynamic_resolution"]) == "1"
 
 
 func _ready() -> void:
@@ -147,7 +168,8 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 	session.begin(seed_value, _last_rules, participants)
 	world = ForestWorld.new()
 	add_child(world)
-	world.build(seed_value, settings.values["quality"])
+	world.build(seed_value, settings.values["quality"], _qa_feature_overrides)
+	world.apply_settings(settings.values)
 	for fire in world.fire_positions:
 		var emitter := Node3D.new()
 		world.add_child(emitter)
@@ -155,7 +177,10 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 		audio.attach_loop(emitter, "fire", 2.0, 22.0)
 	environment = EnvironmentDirector.new()
 	add_child(environment)
-	environment.build(world, settings.values["quality"], settings.values["reduce_flashes"])
+	environment.build(world, settings.values["quality"], settings.values["reduce_flashes"], settings.values)
+	if not _qa_feature_overrides.is_empty():
+		environment.apply_feature_overrides(_qa_feature_overrides)
+		world.apply_feature_overrides(_qa_feature_overrides)
 	spawns = SpawnDirector.new()
 	add_child(spawns)
 	spawns.loot_requested.connect(func(pos: Vector3, item: String, count: int): _create_session_item(item, count, pos))
@@ -180,6 +205,9 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 		controller.touch_mode = InputBindings.is_touch_device()
 		controller.touch_sensitivity = settings.values["touch_look"]
 		controller.aim_assist = settings.values["aim_assist"]
+		controller.volumetric_beam_enabled = bool(settings.values.get("volumetric_beam_enabled", true))
+		if _qa_feature_overrides.has("volumetric_beam"):
+			controller.volumetric_beam_enabled = str(_qa_feature_overrides["volumetric_beam"]) != "0"
 		controller.command.connect(_on_player_command)
 		controllers[id] = controller
 		index += 1
@@ -202,6 +230,9 @@ func _start_match(seed_value: int, rules: Dictionary, participants: Array) -> vo
 		_scatter_loot()
 		_snapshot_left = 0.0
 	ui.show_game(session, local_id, controllers[local_id])
+	if not _warmup_done and DisplayServer.get_name() != "headless":
+		_warmup_done = true
+		_warmup_shaders()
 	DisplayServer.screen_set_keep_on(true)
 	if not settings.values.get("tutorial_seen", false) and "--qa-play" not in OS.get_cmdline_user_args():
 		if network.role == "offline": get_tree().paused = true
@@ -307,10 +338,16 @@ func _process(delta: float) -> void:
 		camera_position = controllers[local_id].camera.global_position
 	if environment: environment.update_from_clock(session.clock, delta, camera_position)
 	if world and world.clutter: world.clutter.update_focus(camera_position)
-	if traffic: traffic.set_night(session.clock.is_night())
+	if traffic: traffic.set_night(session.clock.is_night(), camera_position)
+	var daylight := session.clock.daylight()
+	var fog_density := environment.environment.fog_density if environment and environment.environment else 0.005
+	for controller in controllers.values():
+		if is_instance_valid(controller):
+			controller.update_flashlight_atmosphere(daylight, fog_density, settings.values["quality"])
+	_update_dynamic_resolution(delta)
 	if audio and not session.ended:
 		var danger := _update_creature_audio(camera_position, delta)
-		audio.update_world(session.clock, delta, danger)
+		audio.update_world(session.clock, delta, danger, world != null and world.is_sheltered(camera_position))
 		_update_footsteps(delta)
 		_update_player_feedback()
 		_update_vehicle_audio()
@@ -734,8 +771,9 @@ func _update_creature_audio(listener: Vector3, delta: float) -> float:
 	var danger := 0.0
 	var seen: Dictionary = {}
 	for id in spawns.enemies:
-		var enemy: EnemyActor = spawns.enemies[id]
-		if not is_instance_valid(enemy): continue
+		var enemy_ref: Variant = spawns.enemies[id]
+		if not is_instance_valid(enemy_ref): continue
+		var enemy: EnemyActor = enemy_ref
 		seen[id] = true
 		var family := _family(enemy.enemy_type)
 		var info: Dictionary = _enemy_audio.get(id, {"state": enemy.state, "hp": enemy.hp, "next": randf_range(2.0, 9.0)})
@@ -769,8 +807,9 @@ func _update_creature_audio(listener: Vector3, delta: float) -> float:
 	for id in _enemy_audio.keys():
 		if not seen.has(id): _enemy_audio.erase(id)
 	for id in spawns.animals:
-		var animal: AnimalActor = spawns.animals[id]
-		if not is_instance_valid(animal): continue
+		var animal_ref: Variant = spawns.animals[id]
+		if not is_instance_valid(animal_ref): continue
+		var animal: AnimalActor = animal_ref
 		if animal.state == "dead" and _animal_states.get(id, "") != "dead":
 			audio.play_at("animal_death", animal.global_position + Vector3.UP * 0.5, -2.0, 35.0)
 			Vfx.impact(self, animal.global_position + Vector3.UP * 0.5, Vector3.UP, true, settings.values["reduced_blood"])
@@ -1137,7 +1176,9 @@ func _change_setting(key: String, value: Variant) -> void:
 	settings.apply()
 	InputBindings.configure(settings.values.get("key_bindings", {}), InputBindings.is_touch_device())
 	if environment:
-		environment.reduce_flashes = settings.values["reduce_flashes"]
+		environment.apply_settings(settings.values)
+	if world:
+		world.apply_settings(settings.values)
 	if is_instance_valid(ui.touch):
 		ui.touch.opacity = settings.values["touch_opacity"]
 		ui.touch.control_scale = settings.values["touch_size"]
@@ -1151,6 +1192,7 @@ func _change_setting(key: String, value: Variant) -> void:
 		controller.fov = settings.values["fov"]
 		controller.touch_sensitivity = settings.values["touch_look"]
 		controller.aim_assist = settings.values["aim_assist"]
+		controller.volumetric_beam_enabled = bool(settings.values.get("volumetric_beam_enabled", true))
 
 
 func _notification(what: int) -> void:
@@ -1169,6 +1211,66 @@ func _notification(what: int) -> void:
 
 func _exit_tree() -> void:
 	Vfx.release_cache()
+	VehicleActor.release_shared_materials()
+	CharacterVisual.release_shared_materials()
+
+
+## Technique 41 (Shader precompilation warmup): briefly submits core combat/weather/world shader
+## materials on tiny offscreen/front quads for 1 frame so first gunfire/weather causes no hitch.
+func _warmup_shaders() -> void:
+	if not controllers.has(local_id) or controllers[local_id].camera == null:
+		return
+	var cam: Camera3D = controllers[local_id].camera
+	var holder := Node3D.new()
+	holder.name = "ShaderWarmup"
+	holder.position = Vector3(0.0, 0.0, -1.5)
+	cam.add_child(holder)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.002, 0.002)
+	var mats: Array[Material] = []
+	if world:
+		if world.ground_shader_material: mats.append(world.ground_shader_material)
+		if world.water_material: mats.append(world.water_material)
+		if world.tree_shader_material: mats.append(world.tree_shader_material)
+		if world.impostor_material: mats.append(world.impostor_material)
+		if world.grass_material: mats.append(world.grass_material)
+	if controllers[local_id].flashlight_beam_mat:
+		mats.append(controllers[local_id].flashlight_beam_mat)
+	for i in mats.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = quad
+		mi.material_override = mats[i]
+		mi.position = Vector3((float(i) - 3.0) * 0.005, 0.0, 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(mi)
+	get_tree().create_timer(0.1).timeout.connect(func():
+		if is_instance_valid(holder): holder.queue_free()
+	)
+
+
+## Technique 37 (Dynamic Resolution Scaling with hysteresis): scales 3D render target only while
+## preserving native crisp HUD on CanvasLayer. Opt-in via settings["dynamic_resolution"].
+func _update_dynamic_resolution(delta: float) -> void:
+	if DisplayServer.get_name() == "headless" or settings == null:
+		return
+	if not bool(settings.values.get("dynamic_resolution", false)):
+		return
+	var frame_ms := clampf(delta * 1000.0, 2.0, 100.0)
+	_dynres_avg_ms = lerpf(_dynres_avg_ms, frame_ms, 0.08)
+	_dynres_cooldown -= delta
+	if _dynres_cooldown > 0.0:
+		return
+	var vp := get_viewport()
+	if vp == null:
+		return
+	var target_ms := 33.33 if OS.has_feature("mobile") else 16.67
+	var cur := vp.scaling_3d_scale
+	if _dynres_avg_ms > target_ms * 1.15 and cur > 0.72:
+		vp.scaling_3d_scale = maxf(0.72, snappedf(cur - 0.06, 0.01))
+		_dynres_cooldown = 1.2
+	elif _dynres_avg_ms < target_ms * 0.82 and cur < float(settings.values.get("render_scale", 1.0)):
+		vp.scaling_3d_scale = minf(float(settings.values.get("render_scale", 1.0)), snappedf(cur + 0.04, 0.01))
+		_dynres_cooldown = 1.5
 
 
 func _quit_clean() -> void:

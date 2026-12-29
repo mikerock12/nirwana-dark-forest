@@ -107,6 +107,12 @@ func _add_contact_shadow() -> void:
 
 
 static var _contact_material: StandardMaterial3D
+static var _kenney_shared_material: StandardMaterial3D
+
+
+static func release_shared_materials() -> void:
+	_contact_material = null
+	_kenney_shared_material = null
 
 static func contact_shadow_material() -> StandardMaterial3D:
 	if _contact_material: return _contact_material
@@ -159,12 +165,14 @@ func _filter_accessories(node: Node) -> void:
 
 func _apply_kenney_material(node: Node) -> void:
 	if DisplayServer.get_name() == "headless": return
+	if _kenney_shared_material == null:
+		_kenney_shared_material = StandardMaterial3D.new()
+		_kenney_shared_material.albedo_texture = load("res://assets/models/kenney/Textures/colormap.png")
+		_kenney_shared_material.roughness = 0.78
+		_kenney_shared_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	if node is MeshInstance3D:
-		var material := StandardMaterial3D.new()
-		material.albedo_texture = load("res://assets/models/kenney/Textures/colormap.png")
-		material.roughness = 0.82
 		for i in node.get_surface_override_material_count():
-			node.set_surface_override_material(i, material)
+			node.set_surface_override_material(i, _kenney_shared_material)
 	for child in node.get_children():
 		_apply_kenney_material(child)
 
