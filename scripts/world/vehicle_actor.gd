@@ -38,6 +38,23 @@ var stopped := false
 var engine: AudioStreamPlayer3D
 var _careful := false
 var _body: StandardMaterial3D
+static var _shared_mats: Dictionary = {}
+
+
+static func _shared_material(key: String, color: Color, roughness: float, metallic: float = 0.0, emission: Color = Color.BLACK, emission_energy: float = 0.0) -> StandardMaterial3D:
+	if _shared_mats.has(key):
+		return _shared_mats[key]
+	var mat := MeshTools.material(color, roughness, metallic)
+	if emission_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = emission
+		mat.emission_energy_multiplier = emission_energy
+	_shared_mats[key] = mat
+	return mat
+
+
+static func release_shared_materials() -> void:
+	_shared_mats.clear()
 
 
 func setup(id: String, lane: int, model_variant: int, seed_value: int, paint_index: int = -1) -> void:
@@ -87,15 +104,15 @@ func _build_visual() -> void:
 		"bus": color = [Color("d9a92c"), Color("2c5d8c"), Color("e5e1d4")][paint % 3]
 		"grader": color = Color("e0a526")
 		"sports": color = [Color("b3201c"), Color("e6c21e"), Color("1f2a44"), Color("e5e1d4")][paint % 4]
-	_body = MeshTools.material(color, 0.32, 0.35)
+	_body = _shared_material("body_" + color.to_html(), color, 0.30, 0.38)
 	var m := {
 		"body": _body,
-		"metal": MeshTools.material(Color("151b1e"), 0.25, 0.65),
-		"chrome": MeshTools.material(Color("b9c0c2"), 0.15, 0.9),
-		"glass": MeshTools.material(Color("263e49"), 0.12, 0.55),
-		"tire": MeshTools.material(Color("111313"), 0.92),
-		"white": MeshTools.material(Color("e8e4d8"), 0.4),
-		"cargo": MeshTools.material(Color("b9b4a6"), 0.7),
+		"metal": _shared_material("metal", Color("151b1e"), 0.25, 0.65),
+		"chrome": _shared_material("chrome", Color("b9c0c2"), 0.15, 0.9),
+		"glass": _shared_material("glass", Color("263e49"), 0.12, 0.55),
+		"tire": _shared_material("tire", Color("111313"), 0.92),
+		"white": _shared_material("white", Color("e8e4d8"), 0.4),
+		"cargo": _shared_material("cargo", Color("b9b4a6"), 0.7),
 	}
 	var size := dimensions()
 	var half := size.z * 0.5
@@ -110,6 +127,7 @@ func _build_visual() -> void:
 		"truck": _truck(m, size)
 		"grader": _grader(m, size)
 	_lights(size, half)
+	_batch_static_parts()
 	_contact_shadow(size)
 	rotation.y = 0 if direction < 0 else PI
 	engine = AudioStreamPlayer3D.new()
@@ -267,10 +285,7 @@ func _grader(m: Dictionary, size: Vector3) -> void:
 
 
 func _lights(size: Vector3, half: float) -> void:
-	var lamp_mat := MeshTools.material(Color("fff0bd"), 0.25)
-	lamp_mat.emission_enabled = true
-	lamp_mat.emission = Color("ffe2a1")
-	lamp_mat.emission_energy_multiplier = 3.0
+	var lamp_mat := _shared_material("headlamp", Color("fff0bd"), 0.25, 0.0, Color("ffe2a1"), 2.8)
 	var lamp_y := clampf(size.y * 0.42, 0.62, 1.1)
 	var lamp_x := size.x * 0.33
 	for x in [-lamp_x, lamp_x]:
@@ -281,14 +296,13 @@ func _lights(size: Vector3, half: float) -> void:
 		var light := SpotLight3D.new()
 		light.position = Vector3(x, lamp_y + 0.02, -half)
 		light.rotation.x = -0.08
-		light.spot_range = 35
+		light.spot_range = 34
 		light.spot_angle = 42
-		light.light_energy = 2.8
+		light.light_energy = 2.6
+		light.shadow_enabled = false
 		add_child(light)
 		headlights.append(light)
-	var tail := MeshTools.material(Color("7c1616"), 0.3)
-	tail.emission_enabled = true
-	tail.emission = Color("d82d22")
+	var tail := _shared_material("taillamp", Color("7c1616"), 0.3, 0.0, Color("d82d22"), 1.6)
 	for x in [-lamp_x, lamp_x]:
 		MeshTools.box(self, Vector3(0.28, 0.17, 0.08), Vector3(x, lamp_y, half), tail)
 
@@ -303,6 +317,66 @@ func _contact_shadow(size: Vector3) -> void:
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	shadow.position.y = 0.04
 	add_child(shadow)
+
+
+## Technique 21 (Draw call batching): merges all static chassis sub-parts sharing a material into
+## 1 multi-surface ArrayMesh per vehicle while preserving rotating wheels and headlights intact.
+func _batch_static_parts() -> void:
+	var by_mat: Dictionary = {}
+	var to_remove: Array[MeshInstance3D] = []
+	for child in get_children():
+		if not child is MeshInstance3D or child in wheels:
+			continue
+		var mi := child as MeshInstance3D
+		if mi.mesh == null or mi.material_override == null:
+			continue
+		var mat: Material = mi.material_override
+		if not by_mat.has(mat):
+			by_mat[mat] = []
+		by_mat[mat].append(mi)
+		to_remove.append(mi)
+	if to_remove.size() <= 1:
+		return
+	var merged := ArrayMesh.new()
+	var mats: Array[Material] = []
+	for mat in by_mat:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for mi in by_mat[mat]:
+			var m: MeshInstance3D = mi
+			var arrays := m.mesh.surface_get_arrays(0)
+			if arrays.is_empty(): continue
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+			var uvs: Variant = arrays[Mesh.ARRAY_TEX_UV]
+			var indices: Variant = arrays[Mesh.ARRAY_INDEX]
+			var xf := m.transform
+			var nbasis := xf.basis.inverse().transposed()
+			if indices is PackedInt32Array and (indices as PackedInt32Array).size() > 0:
+				for idx in indices:
+					if idx < norms.size():
+						st.set_normal((nbasis * norms[idx]).normalized())
+					if uvs is PackedVector2Array and idx < (uvs as PackedVector2Array).size():
+						st.set_uv(uvs[idx])
+					st.add_vertex(xf * verts[idx])
+			else:
+				for vi in verts.size():
+					if vi < norms.size():
+						st.set_normal((nbasis * norms[vi]).normalized())
+					if uvs is PackedVector2Array and vi < (uvs as PackedVector2Array).size():
+						st.set_uv(uvs[vi])
+					st.add_vertex(xf * verts[vi])
+		merged = st.commit(merged)
+		mats.append(mat)
+	for s in mats.size():
+		merged.surface_set_material(s, mats[s])
+	var body_node := MeshInstance3D.new()
+	body_node.name = "VehicleChassisBatched"
+	body_node.mesh = merged
+	body_node.visibility_range_end = 260.0
+	add_child(body_node)
+	for mi in to_remove:
+		mi.free()
 
 
 func _physics_process(delta: float) -> void:
@@ -350,9 +424,13 @@ func _exit_tree() -> void:
 			child.stream = null
 
 
-func set_night(night: bool) -> void:
+func set_night(night: bool, camera_pos: Vector3 = Vector3.INF) -> void:
+	var near := true
+	if night and camera_pos.is_finite():
+		near = global_position.distance_squared_to(camera_pos) < 95.0 * 95.0
+	var active := night and near
 	for light in headlights:
-		light.visible = night
+		light.visible = active
 
 
 func apply_snapshot(data: Dictionary) -> void:

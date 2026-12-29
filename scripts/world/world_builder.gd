@@ -4,7 +4,8 @@ extends Node3D
 const MAP_SIZE := 1000.0
 const HALF_SIZE := MAP_SIZE * 0.5
 const ROAD_WIDTH := 12.0
-const CELL_SIZE := 200.0
+## Spatial vegetation cell size (halved from 200 m to 100 m for tighter frustum culling and LOD).
+const CELL_SIZE := 100.0
 const TERRAIN_RESOLUTION := 100
 ## Driving surface. Collision stays on this constant height for the whole road.
 const ROAD_SURFACE_Y := 0.0
@@ -21,14 +22,21 @@ const CABIN_BLEND := 40.0
 const CABIN_POINTS := [Vector2(-32, -22), Vector2(48, -45), Vector2(-55, 55), Vector2(-75, -90), Vector2(95, 130), Vector2(-110, 210), Vector2(120, -220), Vector2(-250, -130), Vector2(260, 180)]
 
 var world_seed := 0
+var quality_profile := "medium"
+var tree_cell_size := CELL_SIZE
 var noise := FastNoiseLite.new()
-var ground_material: StandardMaterial3D
-var tree_material: StandardMaterial3D
-var grass_material: StandardMaterial3D
+var ground_material: Material
+var ground_shader_material: ShaderMaterial
+var tree_material: Material
+var tree_shader_material: ShaderMaterial
+var impostor_material: ShaderMaterial
+var grass_material: ShaderMaterial
+var water_material: ShaderMaterial
 var clutter: GroundClutter
 var shelters: Array[AABB] = []
 var fire_positions: Array[Vector3] = []
 var fire_lights: Array[OmniLight3D] = []
+var fire_entries: Array[Dictionary] = []
 var tree_obstacles: Array[Vector3] = []
 var safe_spawn := Vector3(-25, 0, 10)
 ## World-space samples of each cabin door, filled by _cabin. outside/inside are capsule centers.
@@ -38,28 +46,49 @@ var _road_visual: Node3D
 var _wood: StandardMaterial3D
 var _roof: StandardMaterial3D
 var _stone: StandardMaterial3D
+var _kenney_prop_mat: StandardMaterial3D
 var _road: StandardMaterial3D
 var _road_surface_material: StandardMaterial3D
+var _impostor_nodes: Array[MultiMeshInstance3D] = []
+var _tree_nodes: Array[MultiMeshInstance3D] = []
+var _occluder_nodes: Array[OccluderInstance3D] = []
 var _snow_cover := 0.0
+var _wetness := 0.0
+var _wind := 0.35
 var _season := "autumn"
 var _daylight := 1.0
+var _foliage_wind_enabled := true
+var _impostors_enabled := true
+var _procedural_noise_enabled := true
+var _occlusion_enabled := false
+var _water_shader_enabled := true
+var _water_nodes: Array[MeshInstance3D] = []
+var _water_fallback_mat: StandardMaterial3D
 
 
-func build(seed_value: int, quality: String = "medium") -> void:
+func build(seed_value: int, quality: String = "medium", overrides: Dictionary = {}) -> void:
 	world_seed = seed_value
+	quality_profile = quality
+	if overrides.has("tree_cell_size"):
+		tree_cell_size = clampf(float(overrides["tree_cell_size"]), 50.0, 400.0)
+	else:
+		tree_cell_size = CELL_SIZE
+	if overrides.has("impostors"):
+		_impostors_enabled = str(overrides["impostors"]) != "0"
+	if overrides.has("foliage_wind"):
+		_foliage_wind_enabled = str(overrides["foliage_wind"]) != "0"
+	if overrides.has("procedural_noise"):
+		_procedural_noise_enabled = str(overrides["procedural_noise"]) != "0"
+	if overrides.has("occlusion"):
+		_occlusion_enabled = str(overrides["occlusion"]) == "1"
+	if overrides.has("water_shader"):
+		_water_shader_enabled = str(overrides["water_shader"]) != "0"
+
 	_rng.seed = seed_value
 	noise.seed = seed_value
 	noise.frequency = 0.008
 	noise.fractal_octaves = 4
-	_wood = MeshTools.material(Color("513b29"), 0.88)
-	_roof = MeshTools.material(Color("27302d"), 0.92)
-	_stone = MeshTools.material(Color("59615c"), 0.96)
-	_road = MeshTools.textured(load("res://assets/textures/asphalt.png"), Color.WHITE)
-	_road.roughness = 0.88
-	_road.normal_enabled = true
-	_road.normal_texture = load("res://assets/textures/asphalt_normal.png")
-	_road.normal_scale = 0.65
-	_road.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_init_materials()
 	_build_terrain()
 	_build_road()
 	_build_water()
@@ -73,7 +102,113 @@ func build(seed_value: int, quality: String = "medium") -> void:
 	add_child(clutter)
 	clutter.setup(self, quality)
 	clutter.set_season(_season, _snow_cover)
+	clutter.set_wind(_wind if _foliage_wind_enabled else 0.0)
 	safe_spawn.y = surface_height_at(safe_spawn.x, safe_spawn.z) + 0.05
+
+
+func _init_materials() -> void:
+	# Shared PBR trim materials for cabins, bridges, signposts and ruins (Techniques 02, 04, 08, 27).
+	_wood = MeshTools.textured(load("res://assets/textures/cabin_wood.png"), Color("d8cec2"))
+	_wood.roughness = 0.90
+	_wood.normal_enabled = true
+	_wood.normal_texture = load("res://assets/textures/cabin_wood_normal.png")
+	_wood.normal_scale = 0.85
+	_wood.ao_enabled = true
+	_wood.ao_texture = load("res://assets/textures/cabin_wood_orm.png")
+	_wood.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	_wood.ao_light_affect = 0.45
+	_wood.roughness_texture = load("res://assets/textures/cabin_wood_orm.png")
+	_wood.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	_wood.uv1_triplanar = true
+	_wood.uv1_world_triplanar = true
+	_wood.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	_wood.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	_roof = MeshTools.textured(load("res://assets/textures/cabin_roof.png"), Color("c8d0cc"))
+	_roof.roughness = 0.88
+	_roof.normal_enabled = true
+	_roof.normal_texture = load("res://assets/textures/cabin_roof_normal.png")
+	_roof.normal_scale = 0.95
+	_roof.uv1_triplanar = true
+	_roof.uv1_world_triplanar = true
+	_roof.uv1_scale = Vector3(0.42, 0.42, 0.42)
+	_roof.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	_stone = MeshTools.textured(load("res://assets/textures/mossy_stone.png"), Color("cfd4ce"))
+	_stone.roughness = 0.94
+	_stone.normal_enabled = true
+	_stone.normal_texture = load("res://assets/textures/mossy_stone_normal.png")
+	_stone.normal_scale = 0.9
+	_stone.uv1_triplanar = true
+	_stone.uv1_world_triplanar = true
+	_stone.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	_stone.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	_kenney_prop_mat = MeshTools.textured(load("res://assets/models/kenney/Textures/colormap.png"))
+	_kenney_prop_mat.roughness = 0.86
+	_kenney_prop_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+	# Asphalt keeps StandardMaterial3D for full integration test compatibility while adding
+	# mipmapped normal anti-shimmering and packed ORM (AO + roughness tire wear).
+	_road = MeshTools.textured(load("res://assets/textures/asphalt.png"), Color.WHITE)
+	_road.roughness = 0.90
+	_road.metallic_specular = 0.32
+	_road.normal_enabled = true
+	_road.normal_texture = load("res://assets/textures/asphalt_normal.png")
+	_road.normal_scale = 0.42
+	_road.ao_enabled = true
+	_road.ao_texture = load("res://assets/textures/asphalt_orm.png")
+	_road.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	_road.ao_light_affect = 0.28
+	_road.roughness_texture = load("res://assets/textures/asphalt_orm.png")
+	_road.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	_road.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
+func apply_settings(values: Dictionary) -> void:
+	_foliage_wind_enabled = bool(values.get("foliage_wind_enabled", true))
+	_impostors_enabled = bool(values.get("impostors_enabled", true))
+	_refresh_feature_states()
+
+
+func apply_feature_overrides(overrides: Dictionary) -> void:
+	if overrides.has("foliage_wind"):
+		_foliage_wind_enabled = str(overrides["foliage_wind"]) != "0"
+	if overrides.has("impostors"):
+		_impostors_enabled = str(overrides["impostors"]) != "0"
+	if overrides.has("procedural_noise"):
+		_procedural_noise_enabled = str(overrides["procedural_noise"]) != "0"
+	if overrides.has("occlusion"):
+		_occlusion_enabled = str(overrides["occlusion"]) == "1"
+	if overrides.has("water_shader"):
+		_water_shader_enabled = str(overrides["water_shader"]) != "0"
+	if overrides.has("clutter_threads") and clutter != null:
+		clutter.use_threads = str(overrides["clutter_threads"]) != "0"
+	_refresh_feature_states()
+
+
+func _refresh_feature_states() -> void:
+	if ground_shader_material:
+		ground_shader_material.set_shader_parameter("enable_procedural_noise", 1.0 if _procedural_noise_enabled else 0.0)
+	if tree_shader_material:
+		tree_shader_material.set_shader_parameter("wind_strength", _wind if _foliage_wind_enabled else 0.0)
+		tree_shader_material.set_shader_parameter("translucency", 0.30 if quality_profile != "low" else 0.0)
+	if grass_material:
+		grass_material.set_shader_parameter("wind_strength", _wind if _foliage_wind_enabled else 0.0)
+	if clutter:
+		clutter.set_wind(_wind if _foliage_wind_enabled else 0.0)
+	for imp in _impostor_nodes:
+		if is_instance_valid(imp):
+			imp.visible = _impostors_enabled
+	for tree in _tree_nodes:
+		if is_instance_valid(tree):
+			tree.visibility_range_end = 132.0 if _impostors_enabled else 230.0
+	for occ in _occluder_nodes:
+		if is_instance_valid(occ):
+			occ.visible = _occlusion_enabled
+	for w in _water_nodes:
+		if is_instance_valid(w):
+			w.material_override = water_material if _water_shader_enabled else _water_fallback_mat
 
 
 ## Walkable height: the road slab, the flat shoulder, hills, rivers and cabin pads.
@@ -252,15 +387,19 @@ func safe_position(near: Vector3, minimum: float = 12.0, maximum: float = 30.0) 
 func _build_terrain() -> void:
 	var visual := _terrain_mesh(false)
 	var collision_mesh := _terrain_mesh(true)
-	ground_material = MeshTools.textured(load("res://assets/textures/forest_floor.png"), Color("b4a47e"))
-	ground_material.uv1_scale = Vector3(220, 220, 1)  # one tile every ~4.5 m
-	ground_material.roughness = 0.94
-	ground_material.vertex_color_use_as_albedo = true
-	ground_material.normal_enabled = true
-	ground_material.normal_texture = load("res://assets/textures/forest_floor_normal.png")
-	ground_material.normal_scale = 0.9
-	ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	ground_shader_material = ShaderMaterial.new()
+	ground_shader_material.shader = load("res://assets/shaders/forest_terrain.gdshader")
+	ground_shader_material.set_shader_parameter("albedo_tex", load("res://assets/textures/forest_floor.png"))
+	ground_shader_material.set_shader_parameter("normal_tex", load("res://assets/textures/forest_floor_normal.png"))
+	ground_shader_material.set_shader_parameter("rock_tex", load("res://assets/textures/mossy_stone.png"))
+	ground_shader_material.set_shader_parameter("rock_normal_tex", load("res://assets/textures/mossy_stone_normal.png"))
+	ground_shader_material.set_shader_parameter("macro_noise_tex", load("res://assets/textures/macro_noise.png"))
+	ground_shader_material.set_shader_parameter("uv_scale", 220.0)
+	ground_shader_material.set_shader_parameter("normal_strength", 0.92)
+	ground_shader_material.set_shader_parameter("enable_procedural_noise", 1.0 if _procedural_noise_enabled else 0.0)
+	ground_material = ground_shader_material
 	var ground := MeshTools.mesh_node(self, visual, ground_material)
+	ground.name = "ForestTerrain"
 	var body := StaticBody3D.new()
 	body.name = "TerrainCollision"
 	body.collision_layer = 1
@@ -324,12 +463,20 @@ func _build_road() -> void:
 	_road_visual.name = "RoadVisual"
 	add_child(_road_visual)
 	_build_road_meshes()
-	var line_mat := MeshTools.material(Color("d4bd68"), 0.65)
-	var white := MeshTools.material(Color("c9c9b9"), 0.65)
+	# Batch all 100 dashed center road markings into 1 MultiMesh (Technique 21: -99 draw calls).
+	var line_mat := MeshTools.material(Color("c9b15e"), 0.72)
+	var dash_mesh := BoxMesh.new()
+	dash_mesh.size = Vector3(0.12, 0.012, 4.6)
+	var dash_transforms: Array[Transform3D] = []
 	for z in range(-495, 500, 10):
-		MeshTools.box(_road_visual, Vector3(0.12, 0.012, 4.6), Vector3(0, ROAD_SURFACE_Y + 0.008, z), line_mat)
+		dash_transforms.append(Transform3D(Basis.IDENTITY, Vector3(0, ROAD_SURFACE_Y + 0.008, z)))
+	var dashes := _multimesh(dash_mesh, dash_transforms, line_mat, 380.0, _road_visual, false)
+	dashes.name = "RoadCenterDashes"
+
+	var white := MeshTools.material(Color("bdbdb0"), 0.72)
 	for side in [-1.0, 1.0]:
-		MeshTools.box(_road_visual, Vector3(0.12, 0.012, MAP_SIZE), Vector3(side * 5.65, ROAD_SURFACE_Y + 0.008, 0), white)
+		var stripe := MeshTools.box(_road_visual, Vector3(0.12, 0.012, MAP_SIZE), Vector3(side * 5.65, ROAD_SURFACE_Y + 0.008, 0), white)
+		stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for z in [-300.0, -100.0, 120.0, 310.0]:
 		for side in [-1.0, 1.0]:
 			var x: float = side * 9.2
@@ -382,13 +529,16 @@ func _build_road_meshes() -> void:
 			else:
 				shoulder.quad(b, a, d, c)
 		z = z2
-	var dirt := MeshTools.material(Color("55574a"), 0.96)
+	var dirt := MeshTools.textured(load("res://assets/textures/forest_floor.png"), Color("6c6a5a"))
+	dirt.roughness = 0.96
+	dirt.uv1_scale = Vector3(0.4, 0.4, 1.0)
+	dirt.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_commit_surface(_road_visual, shoulder, dirt, "ShoulderVisual")
 	_build_shoulder_collision(shoulder)
 
 
 func _build_road_shoulders() -> void:
-	if _road_visual == null or tree_material == null:
+	if _road_visual == null or _kenney_prop_mat == null:
 		return
 	var rock_scene: Node3D = load("res://assets/models/kenney/rocks.glb").instantiate()
 	var rock_mesh := MeshTools.first_mesh(rock_scene).mesh
@@ -405,7 +555,7 @@ func _build_road_shoulders() -> void:
 		var scale_value := rng.randf_range(0.45, 1.35)
 		var rock_y := footprint_min_height(x, z, 0.35 * scale_value) - 0.04 * scale_value
 		rocks.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, rock_y, z)))
-	_multimesh(rock_mesh, rocks, tree_material, 140.0, _road_visual)
+	_multimesh(rock_mesh, rocks, _kenney_prop_mat, 140.0, _road_visual)
 	var tuft := _grass_blade_mesh()
 	var tufts: Array[Transform3D] = []
 	var grass := MeshTools.material(Color("4d5c38"), 0.98)
@@ -416,7 +566,7 @@ func _build_road_shoulders() -> void:
 		var z := rng.randf_range(-470.0, 470.0)
 		var scale_value := rng.randf_range(0.7, 1.5)
 		tufts.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z)))
-	_multimesh(tuft, tufts, grass, 90.0, _road_visual)
+	_multimesh(tuft, tufts, grass, 90.0, _road_visual, false)
 
 
 func _surface_builder() -> SurfaceBuilder:
@@ -502,17 +652,149 @@ class SurfaceBuilder extends RefCounted:
 
 
 func _build_water() -> void:
-	var water := MeshTools.material(Color(0.08, 0.22, 0.25, 0.78), 0.18, 0.1)
-	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_water_fallback_mat = MeshTools.material(Color(0.08, 0.22, 0.25, 0.78), 0.18, 0.1)
+	_water_fallback_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water_material = ShaderMaterial.new()
+	water_material.shader = load("res://assets/shaders/forest_water.gdshader")
+	water_material.set_shader_parameter("noise_tex", load("res://assets/textures/macro_noise.png"))
+	water_material.set_shader_parameter("daylight", _daylight)
+	water_material.set_shader_parameter("rain_intensity", _wetness)
+	_water_nodes.clear()
+	var plank_mesh := BoxMesh.new()
+	plank_mesh.size = Vector3(1.25, 0.16, 3.0)
+	var post_mesh := CylinderMesh.new()
+	post_mesh.top_radius = 0.09
+	post_mesh.bottom_radius = 0.11
+	post_mesh.height = 1.85
+	post_mesh.radial_segments = 6
+
 	for side in [-1.0, 1.0]:
-		MeshTools.box(self, Vector3(17, 0.08, MAP_SIZE), Vector3(side * 175, -1.05, 0), water)
+		# Curved water ribbon following the exact terrain riverbed sine wave (zero dry gaps or clipping).
+		var river_mesh := _river_ribbon_mesh(side, 80, 22.0, -1.05)
+		var water_node := MeshTools.mesh_node(self, river_mesh, water_material if _water_shader_enabled else _water_fallback_mat)
+		water_node.name = "River_%s" % ("Left" if side < 0.0 else "Right")
+		water_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_water_nodes.append(water_node)
+
+		# Batched wooden bridges: 1 MultiMesh + 1 BoxShape3D collider per bridge (-90 draw calls & -90 physics bodies).
 		for z in [-180.0, 60.0, 280.0]:
+			var planks: Array[Transform3D] = []
+			var posts: Array[Transform3D] = []
 			for plank in 16:
-				MeshTools.box(self, Vector3(1.25, 0.16, 3.0), Vector3(side * 175 - 10 + plank * 1.3, 0.4, z), _wood, true)
+				var px: float = side * 175.0 - 10.0 + plank * 1.3
+				planks.append(Transform3D(Basis.IDENTITY, Vector3(px, 0.4, z)))
+				if plank == 0 or plank == 5 or plank == 10 or plank == 15:
+					posts.append(Transform3D(Basis.IDENTITY, Vector3(px, -0.35, z - 1.35)))
+					posts.append(Transform3D(Basis.IDENTITY, Vector3(px, -0.35, z + 1.35)))
+			_multimesh(plank_mesh, planks, _wood, 260.0, self, true)
+			_multimesh(post_mesh, posts, _wood, 220.0, self, false)
+			# Single clean collision slab matching the exact 16-plank span and top height (0.4 + 0.08 = 0.48).
+			var body := StaticBody3D.new()
+			body.name = "BridgeCollider_%s_%d" % ["L" if side < 0.0 else "R", int(z)]
+			body.collision_layer = 1
+			body.collision_mask = 0
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(20.75, 0.16, 3.0)
+			var col := CollisionShape3D.new()
+			col.shape = shape
+			col.position = Vector3(side * 175.0 - 0.25, 0.4, z)
+			body.add_child(col)
+			add_child(body)
+
+
+func _river_ribbon_mesh(side: float, segments: int, width: float, y: float) -> ArrayMesh:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var freq := 0.012 if side < 0.0 else 0.011
+	var half_w := width * 0.5
+	for i in segments + 1:
+		var t := float(i) / float(segments)
+		var z := lerpf(-HALF_SIZE, HALF_SIZE, t)
+		var cx := side * 175.0 + sin(z * freq) * 10.0
+		vertices.append(Vector3(cx - half_w, y, z))
+		vertices.append(Vector3(cx + half_w, y, z))
+		normals.append(Vector3.UP)
+		normals.append(Vector3.UP)
+		uvs.append(Vector2(0.0, t * 40.0))
+		uvs.append(Vector2(1.0, t * 40.0))
+	for i in segments:
+		var a := i * 2
+		var b := a + 1
+		var c := a + 2
+		var d := a + 3
+		indices.append_array(PackedInt32Array([a, b, c, b, d, c]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _pine_impostor_mesh() -> ArrayMesh:
+	# Technique 23: 100% OPAQUE crossed stylized pine silhouette (zero alpha-discard, full Early-Z!).
+	# Trunk quad + 3 layered triangular tiers on 2 perpendicular planes (16 triangles total per tree).
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trunk_col := Color(0.44, 0.27, 0.16)
+	var tiers := [
+		[0.42, 1.18, 0.88, Color(0.24, 0.45, 0.23), Color(0.18, 0.34, 0.19)],
+		[0.95, 1.72, 0.68, Color(0.27, 0.49, 0.25), Color(0.20, 0.38, 0.21)],
+		[1.48, 2.32, 0.46, Color(0.31, 0.54, 0.28), Color(0.23, 0.42, 0.23)],
+	]
+	for k in 2:
+		var angle := float(k) * PI * 0.5
+		var r := Vector3(cos(angle), 0.0, sin(angle))
+		var n := Vector3(-sin(angle), 0.25, cos(angle)).normalized()
+		# Trunk (2 triangles)
+		var tw := 0.13
+		var t0 := -r * tw
+		var t1 := r * tw
+		var t2 := r * (tw * 0.7) + Vector3.UP * 0.52
+		var t3 := -r * (tw * 0.7) + Vector3.UP * 0.52
+		for tri in [[t0, t1, t2, 1.0, 1.0, 0.78], [t0, t2, t3, 1.0, 0.78, 0.78]]:
+			st.set_color(trunk_col); st.set_normal(n); st.set_uv(Vector2(0.5, tri[3])); st.add_vertex(tri[0])
+			st.set_color(trunk_col); st.set_normal(n); st.set_uv(Vector2(0.5, tri[4])); st.add_vertex(tri[1])
+			st.set_color(trunk_col); st.set_normal(n); st.set_uv(Vector2(0.5, tri[5])); st.add_vertex(tri[2])
+		# 3 pine crown tiers (2 triangles per tier: lit left half + shaded right half for 3D depth)
+		for tier in tiers:
+			var yb: float = tier[0]
+			var yt: float = tier[1]
+			var hw: float = tier[2]
+			var cl: Color = tier[3]
+			var cr: Color = tier[4]
+			var v_top := Vector3(0.0, yt, 0.0)
+			var v_mid := Vector3(0.0, yb - 0.06, 0.0)
+			var v_left := -r * hw + Vector3.UP * yb
+			var v_right := r * hw + Vector3.UP * yb
+			var uv_b := 1.0 - yb / 2.32
+			var uv_t := 1.0 - yt / 2.32
+			st.set_color(cl); st.set_normal(n); st.set_uv(Vector2(0.5, uv_t)); st.add_vertex(v_top)
+			st.set_color(cl); st.set_normal(n); st.set_uv(Vector2(0.0, uv_b)); st.add_vertex(v_left)
+			st.set_color(cl); st.set_normal(n); st.set_uv(Vector2(0.5, uv_b)); st.add_vertex(v_mid)
+			st.set_color(cr); st.set_normal(n); st.set_uv(Vector2(0.5, uv_t)); st.add_vertex(v_top)
+			st.set_color(cr); st.set_normal(n); st.set_uv(Vector2(0.5, uv_b)); st.add_vertex(v_mid)
+			st.set_color(cr); st.set_normal(n); st.set_uv(Vector2(1.0, uv_b)); st.add_vertex(v_right)
+	return st.commit()
 
 
 func _build_vegetation() -> void:
-	tree_material = MeshTools.textured(load("res://assets/models/kenney/Textures/colormap.png"))
+	var colormap: Texture2D = load("res://assets/models/kenney/Textures/colormap.png")
+	tree_shader_material = ShaderMaterial.new()
+	tree_shader_material.shader = load("res://assets/shaders/foliage_wind.gdshader")
+	tree_shader_material.set_shader_parameter("albedo_tex", colormap)
+	tree_shader_material.set_shader_parameter("wind_strength", _wind if _foliage_wind_enabled else 0.0)
+	tree_shader_material.set_shader_parameter("translucency", 0.30 if quality_profile != "low" else 0.0)
+	tree_material = tree_shader_material
+
+	impostor_material = ShaderMaterial.new()
+	impostor_material.shader = load("res://assets/shaders/tree_impostor.gdshader")
+
 	var pine_scene: Node3D = load("res://assets/models/kenney/pine.glb").instantiate()
 	var crooked_scene: Node3D = load("res://assets/models/kenney/pine-crooked.glb").instantiate()
 	var rock_scene: Node3D = load("res://assets/models/kenney/rocks.glb").instantiate()
@@ -522,9 +804,16 @@ func _build_vegetation() -> void:
 	pine_scene.free()
 	crooked_scene.free()
 	rock_scene.free()
+	var impostor_mesh := _pine_impostor_mesh()
+
 	var cells: Dictionary = {}
+	var cell_colliders: Dictionary = {}
 	var rocks: Array[Transform3D] = []
 	tree_obstacles.clear()
+	_tree_nodes.clear()
+	_impostor_nodes.clear()
+
+	# Keep exact RNG sequence for deterministic tree positions and collision obstacles across profiles & LAN!
 	for i in 3200:
 		var x := _rng.randf_range(-465, 465)
 		var z := _rng.randf_range(-465, 465)
@@ -536,21 +825,26 @@ func _build_vegetation() -> void:
 		var scale_value := _rng.randf_range(2.3, 4.4)
 		var tree_y := footprint_min_height(x, z, 0.32 * scale_value)
 		var transform := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, tree_y, z))
-		var cell := Vector2i(floori(x / CELL_SIZE), floori(z / CELL_SIZE))
-		if not cells.has(cell): cells[cell] = [[], []]
+		var cell := Vector2i(floori(x / tree_cell_size), floori(z / tree_cell_size))
+		if not cells.has(cell):
+			cells[cell] = [[], [], []]  # [pine, crooked, all_impostors]
+			var body := StaticBody3D.new()
+			body.name = "TreeColliders_%d_%d" % [cell.x, cell.y]
+			body.collision_layer = 1
+			body.collision_mask = 0
+			add_child(body)
+			cell_colliders[cell] = body
 		cells[cell][0 if kind != 0 else 1].append(transform)
-		var body := StaticBody3D.new()
-		body.position = Vector3(x, tree_y + 1.5, z)
-		body.collision_layer = 1
-		body.collision_mask = 0
+		cells[cell][2].append(transform)
 		var collision := CollisionShape3D.new()
 		var shape := CylinderShape3D.new()
 		shape.radius = 0.26 * scale_value
 		shape.height = 3.0
 		collision.shape = shape
-		body.add_child(collision)
-		add_child(body)
+		collision.position = Vector3(x, tree_y + 1.5, z)
+		(cell_colliders[cell] as StaticBody3D).add_child(collision)
 		tree_obstacles.append(Vector3(x, shape.radius, z))
+
 	for i in 180:
 		var x := _rng.randf_range(-460, 460)
 		var z := _rng.randf_range(-460, 460)
@@ -558,57 +852,106 @@ func _build_vegetation() -> void:
 		var rock_scale := _rng.randf_range(1.5, 3.8)
 		var rock_y := footprint_min_height(x, z, 0.42 * rock_scale) - 0.05 * rock_scale
 		rocks.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * rock_scale), Vector3(x, rock_y, z)))
+
+	var full_dist := 120.0 if _impostors_enabled else 230.0
+	var imp_cells: Dictionary = {}
 	for cell in cells:
 		for kind in 2:
 			var transforms: Array = cells[cell][kind]
 			if transforms.is_empty(): continue
-			_multimesh(crooked_mesh if kind == 1 else pine_mesh, transforms, tree_material, 230.0)
-	_multimesh(rock_mesh, rocks, tree_material, 180.0)
+			var inst := _multimesh(crooked_mesh if kind == 1 else pine_mesh, transforms, tree_material, full_dist, self, true, 18.0, Vector3(1.5, 1.0, 1.5))
+			_tree_nodes.append(inst)
+		for xf in cells[cell][2]:
+			var ic := Vector2i(floori(xf.origin.x / 200.0), floori(xf.origin.z / 200.0))
+			if not imp_cells.has(ic): imp_cells[ic] = []
+			imp_cells[ic].append(xf)
+	# Distant opaque billboard impostors grouped in 200 m cells (-75% impostor draw calls, zero alpha discard!).
+	for ic in imp_cells:
+		var imp := _multimesh(impostor_mesh, imp_cells[ic], impostor_material, 320.0, self, false, 25.0, Vector3(1.0, 0.5, 1.0))
+		imp.visibility_range_begin = 104.0
+		imp.visibility_range_begin_margin = 16.0
+		imp.visible = _impostors_enabled
+		_impostor_nodes.append(imp)
+
+	# Partition rocks into 200 m cells instead of 1 map-wide MultiMesh.
+	var rock_cells: Dictionary = {}
+	for xf in rocks:
+		var rc := Vector2i(floori(xf.origin.x / 200.0), floori(xf.origin.z / 200.0))
+		if not rock_cells.has(rc): rock_cells[rc] = []
+		rock_cells[rc].append(xf)
+	for rc in rock_cells:
+		_multimesh(rock_mesh, rock_cells[rc], _kenney_prop_mat, 180.0)
 
 
-func _multimesh(mesh: Mesh, transforms: Array, material: Material, visibility: float, parent: Node = null) -> void:
+func _multimesh(mesh: Mesh, transforms: Array, material: Material, visibility: float, parent: Node = null, cast_shadow: bool = true, fade_margin: float = 20.0, aabb_pad: Vector3 = Vector3.ZERO) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
 	mm.instance_count = transforms.size()
-	for i in transforms.size(): mm.set_instance_transform(i, transforms[i])
+	var min_p := Vector3(INF, INF, INF)
+	var max_p := Vector3(-INF, -INF, -INF)
+	var track_aabb := aabb_pad != Vector3.ZERO
+	for i in transforms.size():
+		var xf: Transform3D = transforms[i]
+		mm.set_instance_transform(i, xf)
+		if track_aabb:
+			min_p = min_p.min(xf.origin)
+			max_p = max_p.max(xf.origin)
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = mm
 	instance.material_override = material
 	instance.visibility_range_end = visibility
-	instance.visibility_range_end_margin = 25.0
+	instance.visibility_range_end_margin = fade_margin
 	instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	if not cast_shadow:
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if track_aabb and not transforms.is_empty():
+		var pad := Vector3(5.0, 12.0, 5.0) + aabb_pad
+		instance.custom_aabb = AABB(min_p - Vector3(pad.x, 2.0, pad.z), (max_p - min_p) + Vector3(pad.x * 2.0, pad.y, pad.z * 2.0))
 	(parent if parent else self).add_child(instance)
+	return instance
 
 
 func _build_undergrowth() -> void:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	for blade in 3:
 		var angle := blade * PI / 3.0
 		var right := Vector3(cos(angle), 0, sin(angle)) * 0.24
 		var base := vertices.size()
 		vertices.append_array(PackedVector3Array([-right, right, right * 0.2 + Vector3.UP * 0.65, -right * 0.2 + Vector3.UP * 0.65]))
+		colors.append_array(PackedColorArray([Color(0.32, 0.38, 0.22), Color(0.32, 0.38, 0.22), Color(0.55, 0.68, 0.38), Color(0.55, 0.68, 0.38)]))
 		for i in 4: normals.append(Vector3.UP)
 		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	grass_material = MeshTools.material(Color("52663a"), 0.98)
-	grass_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var transforms: Array[Transform3D] = []
+
+	grass_material = ShaderMaterial.new()
+	grass_material.shader = load("res://assets/shaders/clutter_wind.gdshader")
+	grass_material.set_shader_parameter("wind_strength", _wind if _foliage_wind_enabled else 0.0)
+	grass_material.set_shader_parameter("snow_tint", Color("807044"))
+
+	# Partition 4,200 undergrowth instances into 100 m spatial cells so frustum culling actually works!
+	var cells: Dictionary = {}
 	for i in 4200:
 		var x := _rng.randf_range(-450, 450)
 		var z := _rng.randf_range(-450, 450)
 		if absf(x) < 10: continue
 		var scale_value := _rng.randf_range(0.55, 1.5)
-		transforms.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z)))
-	_multimesh(mesh, transforms, grass_material, 95.0)
+		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_value), Vector3(x, surface_height_at(x, z), z))
+		var cell := Vector2i(floori(x / 100.0), floori(z / 100.0))
+		if not cells.has(cell): cells[cell] = []
+		cells[cell].append(xf)
+	for cell in cells:
+		_multimesh(mesh, cells[cell], grass_material, 82.0, self, false, 15.0, Vector3(0.4, 0.2, 0.4))
 
 
 func _near_reserved(x: float, z: float) -> bool:
@@ -618,6 +961,8 @@ func _near_reserved(x: float, z: float) -> bool:
 
 
 func _build_cabins() -> void:
+	_occluder_nodes.clear()
+	fire_entries.clear()
 	var positions := CABIN_POINTS
 	for i in positions.size():
 		_cabin(positions[i], i)
@@ -633,25 +978,60 @@ func _cabin(at: Vector2, variant: int) -> void:
 	root.position = Vector3(at.x, level, at.y)
 	root.rotation.y = (variant % 4) * PI * 0.5
 	add_child(root)
-	# Planks sit on the leveled pad. They are visual only: the pad itself is the floor,
-	# so the boards cannot form a lip or bury the doorway.
-	MeshTools.box(root, Vector3(7.2, 0.06, 6.2), Vector3(0, 0.0, -0.05), _wood, false)
-	MeshTools.box(root, Vector3(3.3, 0.06, 1.6), Vector3(0, 0.0, 4.15), _wood, false)
-	MeshTools.box(root, Vector3(7.2, 2.85, 0.22), Vector3(0, 1.42, -3.15), _wood, true)
-	for side in [-1.0, 1.0]:
-		MeshTools.box(root, Vector3(0.22, 2.85, 6.2), Vector3(side * 3.55, 1.42, -0.05), _wood, true)
-	# Front wall split around a 3.4 m door. The lintel stays above a standing survivor.
-	MeshTools.box(root, Vector3(1.9, 2.85, 0.22), Vector3(-2.65, 1.42, 3.2), _wood, true)
-	MeshTools.box(root, Vector3(1.9, 2.85, 0.22), Vector3(2.65, 1.42, 3.2), _wood, true)
-	MeshTools.box(root, Vector3(3.4, 0.42, 0.22), Vector3(0, 2.64, 3.2), _wood, true)
+	# Technique 21 (Draw call batching): merge all cabin wood boxes into 1 ArrayMesh,
+	# all 4 stone corner pillars into 1 ArrayMesh, and keep 1 StaticBody3D for all cabin colliders!
+	var wood_boxes := [
+		[Vector3(7.2, 0.06, 6.2), Vector3(0, 0.0, -0.05), false],
+		[Vector3(3.3, 0.06, 1.6), Vector3(0, 0.0, 4.15), false],
+		[Vector3(7.2, 2.85, 0.22), Vector3(0, 1.42, -3.15), true],
+		[Vector3(0.22, 2.85, 6.2), Vector3(-3.55, 1.42, -0.05), true],
+		[Vector3(0.22, 2.85, 6.2), Vector3(3.55, 1.42, -0.05), true],
+		[Vector3(1.9, 2.85, 0.22), Vector3(-2.65, 1.42, 3.2), true],
+		[Vector3(1.9, 2.85, 0.22), Vector3(2.65, 1.42, 3.2), true],
+		[Vector3(3.4, 0.42, 0.22), Vector3(0, 2.64, 3.2), true],
+		[Vector3(1.8, 0.12, 0.9), Vector3(2.45, 0.95, -2.5), true],
+		[Vector3(0.15, 0.9, 0.15), Vector3(2.45, 0.45, -2.5), true],
+	]
+	var wood_st := SurfaceTool.new()
+	wood_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cabin_body := StaticBody3D.new()
+	cabin_body.name = "CabinCollider"
+	cabin_body.collision_layer = 1
+	cabin_body.collision_mask = 0
+	root.add_child(cabin_body)
+	for entry in wood_boxes:
+		var sz: Vector3 = entry[0]
+		var pos: Vector3 = entry[1]
+		var solid: bool = entry[2]
+		_append_box(wood_st, sz, pos)
+		if solid:
+			var col := CollisionShape3D.new()
+			var shape := BoxShape3D.new()
+			shape.size = sz
+			col.shape = shape
+			col.position = pos
+			cabin_body.add_child(col)
+	var wood_mesh := MeshTools.mesh_node(root, wood_st.commit(), _wood)
+	wood_mesh.name = "CabinWood"
 	var roof_mesh := PrismMesh.new()
 	roof_mesh.size = Vector3(8.2, 2.0, 7.2)
 	MeshTools.mesh_node(root, roof_mesh, _roof, Vector3(0, 3.55, 0))
+	var stone_st := SurfaceTool.new()
+	stone_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for x in [-3.25, 3.25]:
 		for z in [-2.8, 2.8]:
-			MeshTools.box(root, Vector3(0.18, 3.0, 0.18), Vector3(x, 1.65, z), _stone)
-	var table := MeshTools.box(root, Vector3(1.8, 0.12, 0.9), Vector3(2.45, 0.95, -2.5), _wood, true)
-	MeshTools.box(root, Vector3(0.15, 0.9, 0.15), Vector3(2.45, 0.45, -2.5), _wood, true)
+			_append_box(stone_st, Vector3(0.18, 3.0, 0.18), Vector3(x, 1.65, z))
+	var stone_mesh := MeshTools.mesh_node(root, stone_st.commit(), _stone)
+	stone_mesh.name = "CabinPillars"
+	# Optional solid occluders on back/side cabin walls (Technique 20, toggleable for A/B validation).
+	var occ := OccluderInstance3D.new()
+	var occ_box := BoxOccluder3D.new()
+	occ_box.size = Vector3(6.8, 2.6, 0.2)
+	occ.occluder = occ_box
+	occ.position = Vector3(0, 1.4, -3.15)
+	occ.visible = _occlusion_enabled
+	root.add_child(occ)
+	_occluder_nodes.append(occ)
 	var world_center := root.global_position
 	shelters.append(AABB(world_center - Vector3(3.3, 0, 2.8), Vector3(6.6, 3.2, 5.6)))
 	cabin_entries.append({
@@ -664,13 +1044,30 @@ func _cabin(at: Vector2, variant: int) -> void:
 	_campfire(fire)
 
 
+static func _append_box(st: SurfaceTool, size: Vector3, pos: Vector3) -> void:
+	var bm := BoxMesh.new()
+	bm.size = size
+	var arrays := bm.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	for idx in indices:
+		st.set_normal(norms[idx])
+		st.set_uv(uvs[idx])
+		st.add_vertex(verts[idx] + pos)
+
+
 func _campfire(pos: Vector3) -> void:
 	var basket := load("res://assets/models/kenney/fire-basket.glb").instantiate() as Node3D
 	add_child(basket)
 	basket.position = pos
 	basket.scale = Vector3.ONE * 2.0
 	_apply_kenney(basket)
-	fire_lights.append(Vfx.campfire(self, pos + Vector3.UP * 0.15))
+	var group := Vfx.campfire_group(self, pos + Vector3.UP * 0.15)
+	var light: OmniLight3D = group["light"]
+	fire_lights.append(light)
+	fire_entries.append({"pos": pos, "light": light, "emitters": group["emitters"]})
 
 
 func _build_ruins() -> void:
@@ -683,7 +1080,7 @@ func _build_ruins() -> void:
 
 func _apply_kenney(node: Node) -> void:
 	if node is MeshInstance3D:
-		node.material_override = tree_material
+		node.material_override = _kenney_prop_mat
 	for child in node.get_children():
 		_apply_kenney(child)
 
@@ -693,38 +1090,89 @@ func set_season(season: String, snow: float = 0.0) -> void:
 	_snow_cover = snow
 	_update_ground()
 	if clutter: clutter.set_season(season, snow)
-	if tree_material:
-		tree_material.albedo_color = {"spring": Color("c4e5b0"), "summer": Color("a2c48d"), "autumn": Color("e5b27c"), "winter": Color("a8b5b5")}.get(season, Color.WHITE)
+	var tree_col: Color = {"spring": Color("b8df9f"), "summer": Color("96bc82"), "autumn": Color("d8ab74"), "winter": Color("9eafb2")}.get(season, Color.WHITE)
+	if tree_shader_material:
+		tree_shader_material.set_shader_parameter("season_tint", tree_col)
+		tree_shader_material.set_shader_parameter("snow_cover", snow)
+	if impostor_material:
+		impostor_material.set_shader_parameter("season_tint", tree_col)
+		impostor_material.set_shader_parameter("snow_cover", snow)
 	if grass_material:
-		grass_material.albedo_color = {"spring": Color("64804a"), "summer": Color("4c6837"), "autumn": Color("807044"), "winter": Color("87918a")}.get(season, Color("52663a"))
+		var gcol: Color = {"spring": Color("a2c886"), "summer": Color("88b072"), "autumn": Color("b5a066"), "winter": Color("a2aea8")}.get(season, Color("92b076"))
+		grass_material.set_shader_parameter("snow_tint", gcol.lerp(Color("dce6ea"), clampf(snow, 0.0, 1.0) * 0.78))
 
 
-func set_weather(wetness: float, snow: float) -> void:
-	_snow_cover = snow
-	if ground_material:
-		ground_material.roughness = lerpf(0.94, 0.32, wetness)
+func set_weather(wetness: float, snow: float, wind: float = 0.35) -> void:
+	_wetness = clampf(wetness, 0.0, 1.0)
+	_snow_cover = clampf(snow, 0.0, 1.0)
+	_wind = clampf(wind, 0.0, 1.4)
+	if ground_shader_material:
+		ground_shader_material.set_shader_parameter("wetness", _wetness)
+		ground_shader_material.set_shader_parameter("snow_cover", _snow_cover)
 	if _road_surface_material:
-		_road_surface_material.roughness = lerpf(0.88, 0.28, wetness)
-	if clutter and absf(clutter._snow - snow) > 0.05: clutter.set_season(_season, snow)
+		_road_surface_material.roughness = lerpf(0.90, 0.24, _wetness)
+		_road_surface_material.metallic_specular = lerpf(0.32, 0.78, _wetness)
+		_road_surface_material.albedo_color = Color.WHITE.lerp(Color(0.76, 0.78, 0.80), _wetness * 0.6)
+	if water_material:
+		water_material.set_shader_parameter("rain_intensity", _wetness)
+	if tree_shader_material:
+		tree_shader_material.set_shader_parameter("wind_strength", _wind if _foliage_wind_enabled else 0.0)
+		tree_shader_material.set_shader_parameter("snow_cover", _snow_cover)
+	if impostor_material:
+		impostor_material.set_shader_parameter("snow_cover", _snow_cover)
+	if grass_material:
+		grass_material.set_shader_parameter("wind_strength", _wind if _foliage_wind_enabled else 0.0)
+		grass_material.set_shader_parameter("wetness", _wetness)
+	if clutter:
+		clutter.set_wind(_wind if _foliage_wind_enabled else 0.0)
+		clutter.set_wetness(_wetness)
+		if absf(clutter._snow - _snow_cover) > 0.05:
+			clutter.set_season(_season, _snow_cover)
 	_update_ground()
 
 
 func _update_ground() -> void:
-	if not ground_material: return
-	# Light-touch seasonal tint over the texture; the sun/moon lighting already handles day and night.
-	var tint: Color = {"spring": Color("d8e6c8"), "summer": Color("dce2c4"), "autumn": Color("e6dcc4"), "winter": Color("d8dedc")}.get(_season, Color("e6dcc4"))
-	# Snow brightens the soil far past 1.0 so the litter reads as a white blanket with texture under it.
-	ground_material.albedo_color = tint.lerp(Color(2.25, 2.3, 2.4), _snow_cover * 0.9)
+	if not ground_shader_material: return
+	var tint: Color = {"spring": Color("d4e2c2"), "summer": Color("d8dec0"), "autumn": Color("e2d7be"), "winter": Color("d0dad8")}.get(_season, Color("e2d7be"))
+	ground_shader_material.set_shader_parameter("season_tint", tint)
+	ground_shader_material.set_shader_parameter("snow_cover", _snow_cover)
 
 
-## Campfire lights breathe with a cheap two-sine flicker.
-func flicker_fires(time: float) -> void:
-	for i in fire_lights.size():
-		var light := fire_lights[i]
-		if is_instance_valid(light):
-			light.light_energy = 2.1 + sin(time * 13.0 + i * 1.7) * 0.25 + sin(time * 23.0 + i) * 0.18
+## Campfire lights breathe with a cheap two-sine flicker and distance-cull far lights & particles
+## (Technique 06 & 12: keeps only campfires within 68 m active visually; near_fire() logic unchanged).
+func flicker_fires(time: float, camera_pos: Vector3 = Vector3.INF) -> void:
+	var has_cam := camera_pos.is_finite()
+	var max_dist_sq := 68.0 * 68.0
+	var fade_start := 48.0
+	for i in fire_entries.size():
+		var entry: Dictionary = fire_entries[i]
+		var light: OmniLight3D = entry["light"]
+		if not is_instance_valid(light): continue
+		var pos: Vector3 = entry["pos"]
+		var active := true
+		var dist_fade := 1.0
+		if has_cam:
+			var d_sq := camera_pos.distance_squared_to(pos)
+			active = d_sq < max_dist_sq
+			if active and d_sq > fade_start * fade_start:
+				dist_fade = 1.0 - smoothstep(fade_start, 68.0, sqrt(d_sq))
+		light.visible = active
+		if active:
+			var flicker := 2.35 + sin(time * 13.0 + i * 1.7) * 0.28 + sin(time * 23.0 + i) * 0.18
+			light.light_energy = flicker * dist_fade
+		for emitter in entry["emitters"]:
+			if is_instance_valid(emitter):
+				emitter.visible = active
+				if emitter.emitting != active:
+					emitter.emitting = active
 
 
-func set_daylight(value: float) -> void:
+func set_daylight(value: float, sky_reflect: Color = Color("6e8892")) -> void:
 	_daylight = clampf(value, 0.0, 1.0)
+	if water_material:
+		water_material.set_shader_parameter("daylight", _daylight)
+		water_material.set_shader_parameter("sky_reflect_color", sky_reflect)
+	if tree_shader_material:
+		var back_col := Color("3b5a78").lerp(Color("8ea058"), _daylight)
+		tree_shader_material.set_shader_parameter("backlight_color", back_col)
 	_update_ground()

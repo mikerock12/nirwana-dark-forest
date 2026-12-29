@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dthl1by7r2t2i"
-path="res://.godot/imported/deer_deer-body.webp-1dbb3f8edb90ad0fa10b24cc7b633f71.ctex"
+path.s3tc="res://.godot/imported/deer_deer-body.webp-1dbb3f8edb90ad0fa10b24cc7b633f71.s3tc.ctex"
+path.etc2="res://.godot/imported/deer_deer-body.webp-1dbb3f8edb90ad0fa10b24cc7b633f71.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "e4977c027916debcfeaf4b633cf70300"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/models/animals/deer_deer-body.webp"
-dest_files=["res://.godot/imported/deer_deer-body.webp-1dbb3f8edb90ad0fa10b24cc7b633f71.ctex"]
+dest_files=["res://.godot/imported/deer_deer-body.webp-1dbb3f8edb90ad0fa10b24cc7b633f71.s3tc.ctex", "res://.godot/imported/deer_deer-body.webp-1dbb3f8edb90ad0fa10b24cc7b633f71.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

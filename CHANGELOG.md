@@ -2,6 +2,29 @@
 
 Todas as mudanças relevantes são registradas aqui. O formato segue as convenções de Keep a Changelog e versionamento semântico.
 
+## [1.0.13] — 2026-12-28
+
+### Adicionado
+
+- Evolução gráfica completa para Godot 4.7.2 `gl_compatibility` (Windows e Android): céu procedural com estrelas 3D sem grade, nuvens em movimento e halo solar/lunar (`assets/shaders/forest_sky.gdshader`); terreno com ruído procedural anti-tiling, rocha em encostas/penhascos e poças molhadas na chuva (`forest_terrain.gdshader`); rios curvos com reflexo aproximado Fresnel, correnteza, espuma e gotas de chuva (`forest_water.gdshader`); vento e translucidez simulada na vegetação (`foliage_wind.gdshader`, `clutter_wind.gdshader`); feixe volumétrico simulado na lanterna (`flashlight_beam.gdshader`); color grading cinematográfico, névoa atmosférica de profundidade e bloom opcional.
+- Materiais PBR originais (albedo, normal map e ORM com AO/rugosidade) para cabanas, telhados, pedras, pontes e asfalto (`tools/generate_pbr_textures.py`), devidamente registrados em `assets/ASSET_MANIFEST.csv`.
+- Novas opções gráficas persistentes na tela de Configurações (`SettingsStore` schema 2): escala de renderização 3D, resolução dinâmica 3D (opt-in), bloom controlado, color grading, vento na vegetação, impostors distantes e feixe simulado na lanterna.
+- Filtro passa-baixa dinâmico no bus `Ambience` ao entrar em cabanas (`AudioDirector`), abafando chuva e vento em abrigo.
+- Harness de benchmark reproduzível N1a–N1c com telemetria real de GPU/renderer, aquecimento separado e contadores de p50/p95/p99, draw calls, triângulos e VRAM (`tests/performance_qa.gd` v2.1-n1), além do relatório técnico e matriz das 45 técnicas em `docs/RELATORIO_EVOLUCAO_GRAFICA_E_DESEMPENHO.md`.
+
+### Otimizado
+
+- Mipmapping e compressão VRAM (`compress/mode=2`, S3TC/BPTC e ETC2/ASTC) ativados em 29 texturas 3D, eliminando cintilação do asfalto e reduzindo VRAM pico em 21,4% (126,99 → 99,75 MB em 1280×720 Médio).
+- Impostors 100% opacos de pinheiros (geometria recortada sem `discard`, Early-Z total) com LOD e células espaciais de 100 m para árvores e vegetação rasteira; ganho isolado de +15,2% FPS e redução de 90,5% em quadros acima de 33,33 ms.
+- Draw call batching para faixas da estrada, pontes, cabanas, chassis de veículos e materiais compartilhados: draw calls médios caíram 43,2% (463,3 → 263,1) e pico caiu 56,1% (839 → 368).
+- Streaming multithread de `GroundClutter` via `WorkerThreadPool` (+14,3% FPS isolado), object pooling de projéteis/impactos/muzzle flash em `Vfx`, distance-culling visual de fogueiras e faróis, warmup de shaders na abertura da partida, AI LOD acima de 75 m de todos os jogadores e pausa de chuva/neve sob abrigo de cabanas.
+- Em benchmark A/B alternado (3 pares de 60 s + 15 s aquecimento, Windows Intel HD 530 / ANGLE, 1280×720 Médio): p95 caiu 27,0% (47,50 → 34,67 ms), p99 caiu 37,7% (79,43 → 49,46 ms), triângulos caíram 34,1% e nós caíram 37,1%.
+
+### Corrigido
+
+- Guarda de instância válida em `GameApp._update_creature_audio()` antes de tipar animais/inimigos recém-removidos no mesmo quadro.
+- Chuva e neve não atravessam mais o teto das cabanas sobre o jogador abrigado.
+
 ## [1.0.12] — 2026-12-23
 
 ### Corrigido
